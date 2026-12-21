@@ -50,6 +50,7 @@ export function ExpenseList({ expenses, categories, members, today, showActions 
                 <div className="mt-0.5 text-xs text-muted-foreground">
                   {c?.name ?? "Unknown"}, {dayLabel(e.expenseDate, today)}, by {who.get(e.recordedBy) ?? "someone"}
                   {e.purchasedBy && `, for ${who.get(e.purchasedBy) ?? "someone"}`}
+                  {e.updatedBy && e.updatedBy !== e.recordedBy && `. Edited by ${who.get(e.updatedBy) ?? "someone"}`}
                 </div>
                 {showActions && (
                   <div className="mt-2 flex gap-1">
@@ -103,7 +104,12 @@ export function ExpenseList({ expenses, categories, members, today, showActions 
                       {c?.name ?? "Unknown"}
                     </span>
                   </td>
-                  <td className="px-4 py-3">{who.get(e.recordedBy) ?? "Unknown"}</td>
+                  <td className="px-4 py-3">
+                    {who.get(e.recordedBy) ?? "Unknown"}
+                    {e.updatedBy && e.updatedBy !== e.recordedBy && (
+                      <div className="text-xs text-muted-foreground">Edited by {who.get(e.updatedBy) ?? "someone"}</div>
+                    )}
+                  </td>
                   <td className="tabular px-4 py-3 text-right font-semibold whitespace-nowrap">{formatGHS(e.amountPesewas)}</td>
                   {showActions && (
                     <td className="px-2 py-2 whitespace-nowrap">

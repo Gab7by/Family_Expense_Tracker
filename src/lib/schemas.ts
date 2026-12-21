@@ -1,9 +1,9 @@
 import { z } from "zod";
+import { UUID_RE } from "./ids";
 import { parseAmount } from "./money";
 import { isValidISODate, todayInAccra } from "./periods";
 import type { Category, ISODate } from "./types";
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuid = (message: string) => z.string().regex(UUID_RE, message);
 
 export const AMOUNT_ERROR = "Enter an amount like 25 or 12.50";

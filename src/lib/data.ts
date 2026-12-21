@@ -2,8 +2,9 @@ import "server-only";
 import { sql, withDb } from "./db";
 import type { Budget, Category, DateRange, Expense, FamilySettings, ISODate, Member } from "./types";
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const isUuid = (s: unknown): s is string => typeof s === "string" && UUID_RE.test(s);
+import { isUuid } from "./ids";
+
+export { isUuid };
 
 /** Escape LIKE wildcards so user search text is matched literally. */
 export function escapeLike(s: string): string {

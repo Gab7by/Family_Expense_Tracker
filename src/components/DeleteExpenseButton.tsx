@@ -1,6 +1,80 @@
 "use client";
 
-// Placeholder until Task 9 wires deletion with confirmation and undo.
-export function DeleteExpenseButton(_props: { id: string; description: string }) {
-  return null;
+import { Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import { deleteExpense, restoreExpense } from "@/app/actions/expenses";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
+export function DeleteExpenseButton({ id, description }: { id: string; description: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [pending, start] = useTransition();
+
+  const undo = async () => {
+    const res = await restoreExpense(id);
+    if (res.ok) {
+      toast.success(`Restored "${description}"`);
+      router.refresh();
+    } else {
+      toast.error(res.error);
+    }
+  };
+
+  const confirm = () =>
+    start(async () => {
+      const res = await deleteExpense(id);
+      setOpen(false);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast(`Deleted "${description}"`, { action: { label: "Undo", onClick: undo }, duration: 8000 });
+      router.refresh();
+    });
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-destructive hover:bg-destructive/10"
+      >
+        <Trash2 className="size-3.5" aria-hidden /> Delete
+      </button>
+      <AlertDialog open={open} onOpenChange={setOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete &ldquo;{description}&rdquo;?</AlertDialogTitle>
+            <AlertDialogDescription>
+              It stops counting in totals right away. You can restore it from Settings for 30 days.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={pending}>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                confirm();
+              }}
+              disabled={pending}
+              className="bg-destructive text-white hover:bg-destructive/90"
+            >
+              {pending ? "Deleting…" : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
 }
