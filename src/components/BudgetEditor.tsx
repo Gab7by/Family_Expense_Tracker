@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { callAction } from "@/lib/call-action";
 import { setBudget } from "@/app/actions/budgets";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import { formatGHS, parseAmount, pesewasToInput } from "@/lib/money";
@@ -20,7 +21,7 @@ function BudgetRow({ category, limit }: { category: Category; limit: number | nu
     // Unchanged (including "1500" vs "1,500.00"): nothing to save.
     if (next === saved || (next !== "" && parseAmount(next) === limit)) return;
     setBusy(true);
-    const res = await setBudget(category.id, next);
+    const res = await callAction(() => setBudget(category.id, next));
     setBusy(false);
     if (!res.ok) {
       toast.error(`${category.name}: ${res.error}`);

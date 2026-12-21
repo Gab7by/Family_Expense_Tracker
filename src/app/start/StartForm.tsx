@@ -4,6 +4,7 @@ import { Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { callAction } from "@/lib/call-action";
 import { completeSetup } from "@/app/actions/settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +21,7 @@ export function StartForm() {
     e.preventDefault();
     setError(null);
     start(async () => {
-      const res = await completeSetup({ familyName, memberNames: names });
+      const res = await callAction(() => completeSetup({ familyName, memberNames: names }));
       if (!res.ok) {
         setError(res.error);
         return;

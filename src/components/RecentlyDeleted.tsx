@@ -4,6 +4,7 @@ import { Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { toast } from "sonner";
+import { callAction } from "@/lib/call-action";
 import { restoreExpense } from "@/app/actions/expenses";
 import { Button } from "@/components/ui/button";
 
@@ -27,7 +28,7 @@ function DeletedRow({ item }: { item: DeletedItem }) {
         disabled={pending}
         onClick={() =>
           start(async () => {
-            const res = await restoreExpense(item.id);
+            const res = await callAction(() => restoreExpense(item.id));
             if (!res.ok) return void toast.error(res.error);
             toast.success(`Restored "${item.description}"`);
             router.refresh();

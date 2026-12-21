@@ -2,6 +2,9 @@
 export const MAX_PESEWAS = 1_000_000_000;
 
 const AMOUNT_RE = /^(\d+)(?:\.(\d{1,2}))?$/;
+// Commas are only accepted as thousands separators ("1,200", "1,234,567.50"). "12,50" is refused
+// rather than read as 1,250: a comma typed as a decimal mark must never save 100x the amount.
+const GROUPED_RE = /^\d{1,3}(,\d{3})+(\.\d{1,2})?$/;
 
 /**
  * Parse a typed amount ("12.50", "1,200", "GH₵ 20") into whole pesewas.
@@ -9,7 +12,11 @@ const AMOUNT_RE = /^(\d+)(?:\.(\d{1,2}))?$/;
  * decimal places. Never multiplies floats, so there is no rounding error.
  */
 export function parseAmount(input: string): number | null {
-  const cleaned = input.replace(/gh₵|ghs|₵/gi, "").replace(/[\s,]/g, "");
+  let cleaned = input.replace(/gh₵|ghs|₵/gi, "").replace(/\s/g, "");
+  if (cleaned.includes(",")) {
+    if (!GROUPED_RE.test(cleaned)) return null;
+    cleaned = cleaned.replace(/,/g, "");
+  }
   const m = AMOUNT_RE.exec(cleaned);
   if (!m) return null;
   const cedis = m[1].replace(/^0+(?=\d)/, "");

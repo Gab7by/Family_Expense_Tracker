@@ -4,6 +4,7 @@ import { Check, Eye, EyeOff, Pencil, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { callAction } from "@/lib/call-action";
 import { addMember, renameMember, setMemberActive } from "@/app/actions/members";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,7 @@ function MemberRow({ member, currentId, canHide }: { member: Member; currentId: 
   const save = () =>
     start(async () => {
       if (name.trim() === member.displayName) return setEditing(false);
-      const res = await renameMember(member.id, name);
+      const res = await callAction(() => renameMember(member.id, name));
       if (!res.ok) return void toast.error(res.error);
       toast.success(`Renamed to ${name.trim()}`);
       setEditing(false);
@@ -28,7 +29,7 @@ function MemberRow({ member, currentId, canHide }: { member: Member; currentId: 
 
   const toggle = () =>
     start(async () => {
-      const res = await setMemberActive(member.id, !member.active);
+      const res = await callAction(() => setMemberActive(member.id, !member.active));
       if (!res.ok) return void toast.error(res.error);
       toast.success(member.active ? `${member.displayName} is hidden from the name list` : `${member.displayName} is back on the name list`);
       router.refresh();
@@ -105,7 +106,7 @@ export function MemberManager({ members, currentId }: { members: Member[]; curre
 
   const add = () =>
     start(async () => {
-      const res = await addMember(name);
+      const res = await callAction(() => addMember(name));
       if (!res.ok) return void toast.error(res.error);
       toast.success(`Added ${name.trim()}`);
       setName("");

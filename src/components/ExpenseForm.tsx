@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useOnline } from "@/hooks/use-online";
+import { callAction } from "@/lib/call-action";
+import { effectiveDate, valuesAfterSave } from "@/lib/expense-form-state";
 import { formatGHS, parseAmount, pesewasToInput } from "@/lib/money";
 import { expenseInputSchema, type ExpenseFormValues } from "@/lib/schemas";
 import type { Category, Expense, ISODate, Member } from "@/lib/types";
@@ -46,6 +48,9 @@ export function ExpenseForm({ mode, expense, categories, members, today }: Props
   const [values, setValues] = useState<ExpenseFormValues>(() => initialValues(expense, today));
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [pending, start] = useTransition();
+  // A new entry's date follows "today" until the person changes it (see effectiveDate).
+  const [dateTouched, setDateTouched] = useState(mode === "edit");
+  const dateValue = effectiveDate(values.expenseDate, dateTouched, today);
   const [moreOpen, setMoreOpen] = useState(Boolean(expense?.purchasedBy || expense?.notes));
   const amountRef = useRef<HTMLInputElement>(null);
 
@@ -55,7 +60,8 @@ export function ExpenseForm({ mode, expense, categories, members, today }: Props
   };
 
   const submit = (addAnother: boolean) => {
-    const check = expenseInputSchema.safeParse(values);
+    const toSave = { ...values, expenseDate: dateValue };
+    const check = expenseInputSchema.safeParse(toSave);
     if (!check.success) {
       const next: Partial<Record<Field, string>> = {};
       for (const issue of check.error.issues) {
@@ -67,9 +73,12 @@ export function ExpenseForm({ mode, expense, categories, members, today }: Props
       return;
     }
     start(async () => {
-      const res = mode === "edit" && expense ? await updateExpense(expense.id, values) : await createExpense(values);
+      // callAction: a dropped connection comes back as an error here instead of the error screen,
+      // so everything typed stays, including the same clientRequestId, and a retry can't double-save.
+      const res = await callAction(() =>
+        mode === "edit" && expense ? updateExpense(expense.id, toSave) : createExpense(toSave),
+      );
       if (!res.ok) {
-        // Keep everything typed, including the same clientRequestId, so a retry can't double-save.
         toast.error(res.error);
         return;
       }
@@ -82,7 +91,7 @@ export function ExpenseForm({ mode, expense, categories, members, today }: Props
       }
       toast.success(`Saved ${amount} for ${categoryName}`);
       if (addAnother) {
-        setValues((v) => ({ ...initialValues(undefined, today), expenseDate: v.expenseDate, categoryId: v.categoryId }));
+        setValues(valuesAfterSave(toSave, { dateTouched, today, newId }));
         setErrors({});
         amountRef.current?.focus();
       } else {
@@ -186,9 +195,12 @@ export function ExpenseForm({ mode, expense, categories, members, today }: Props
         <Input
           id="date"
           type="date"
-          value={values.expenseDate}
+          value={dateValue}
           max={today}
-          onChange={(e) => set("expenseDate", e.target.value)}
+          onChange={(e) => {
+            setDateTouched(true);
+            set("expenseDate", e.target.value);
+          }}
           className="h-12 w-auto text-base"
           aria-invalid={Boolean(errors.expenseDate)}
         />

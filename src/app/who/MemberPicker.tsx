@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { callAction } from "@/lib/call-action";
 import { addMember } from "@/app/actions/members";
 import { chooseMember } from "@/app/actions/settings";
 import { MemberAvatar } from "@/components/MemberAvatar";
@@ -21,7 +22,7 @@ export function MemberPicker({ members, currentId }: { members: Member[]; curren
   const choose = (id: string) => {
     setChoosing(id);
     start(async () => {
-      const res = await chooseMember(id);
+      const res = await callAction(() => chooseMember(id));
       if (!res.ok) {
         toast.error(res.error);
         setChoosing(null);
@@ -34,12 +35,12 @@ export function MemberPicker({ members, currentId }: { members: Member[]; curren
   const add = (e: React.FormEvent) => {
     e.preventDefault();
     start(async () => {
-      const res = await addMember(newName);
+      const res = await callAction(() => addMember(newName));
       if (!res.ok) {
         toast.error(res.error);
         return;
       }
-      const chosen = await chooseMember(res.data.id);
+      const chosen = await callAction(() => chooseMember(res.data.id));
       if (!chosen.ok) {
         toast.error(chosen.error);
         return;

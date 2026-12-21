@@ -4,6 +4,7 @@ import { Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { callAction } from "@/lib/call-action";
 import { deleteExpense, restoreExpense } from "@/app/actions/expenses";
 import {
   AlertDialog,
@@ -22,7 +23,7 @@ export function DeleteExpenseButton({ id, description }: { id: string; descripti
   const [pending, start] = useTransition();
 
   const undo = async () => {
-    const res = await restoreExpense(id);
+    const res = await callAction(() => restoreExpense(id));
     if (res.ok) {
       toast.success(`Restored "${description}"`);
       router.refresh();
@@ -33,7 +34,7 @@ export function DeleteExpenseButton({ id, description }: { id: string; descripti
 
   const confirm = () =>
     start(async () => {
-      const res = await deleteExpense(id);
+      const res = await callAction(() => deleteExpense(id));
       setOpen(false);
       if (!res.ok) {
         toast.error(res.error);

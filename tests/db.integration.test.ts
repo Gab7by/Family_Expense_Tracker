@@ -140,4 +140,13 @@ describe.skipIf(!hasDb)("database (integration)", async () => {
       throw new Error("rollback");
     }).catch((e: Error) => expect(e.message).toBe("rollback"));
   });
+  it("reports whether a retried save matches what was already stored", async () => {
+    const input = row({ description: `${tag} retry`, amountPesewas: 1200 });
+    expect((await data.insertExpenseOnce(input)).outcome).toBe("inserted");
+    const same = await data.insertExpenseOnce(input);
+    expect(same.outcome).toBe("same");
+    const changed = await data.insertExpenseOnce({ ...input, amountPesewas: 12000 });
+    expect(changed).toMatchObject({ id: same.id, outcome: "different", storedAmountPesewas: 1200 });
+    expect((await data.getExpense(same.id))!.amountPesewas).toBe(1200);
+  });
 });

@@ -135,17 +135,45 @@ export type NewExpense = {
 };
 
 /** Insert once per clientRequestId; a retry returns the id of the first insert. */
-export async function insertExpenseIdempotent(e: NewExpense): Promise<string> {
+export type InsertOutcome = {
+  id: string;
+  /** inserted: new row. same: this request was already saved with these values. different: it was
+   *  already saved (an earlier attempt landed) but with other values, which were kept. */
+  outcome: "inserted" | "same" | "different";
+  storedAmountPesewas: number;
+};
+
+/**
+ * Insert once per clientRequestId. A retry of a save whose first attempt landed never adds a second row,
+ * and says whether what is stored matches what was sent this time.
+ */
+export async function insertExpenseOnce(e: NewExpense): Promise<InsertOutcome> {
   return withDb(async () => {
-    await sql`
+    const inserted = await sql<{ id: string }[]>`
       insert into expenses (client_request_id, description, amount_pesewas, category_id, expense_date,
                             recorded_by, purchased_by, notes, updated_by)
       values (${e.clientRequestId}, ${e.description}, ${e.amountPesewas}, ${e.categoryId}, ${e.expenseDate},
               ${e.recordedBy}, ${e.purchasedBy}, ${e.notes}, ${e.recordedBy})
-      on conflict (client_request_id) do nothing`;
-    const [r] = await sql<{ id: string }[]>`select id from expenses where client_request_id = ${e.clientRequestId}`;
-    return r.id;
+      on conflict (client_request_id) do nothing
+      returning id`;
+    if (inserted.length === 1) return { id: inserted[0].id, outcome: "inserted", storedAmountPesewas: e.amountPesewas };
+    const [r] = await sql<ExpenseRow[]>`select * from expenses where client_request_id = ${e.clientRequestId}`;
+    const stored = toExpense(r);
+    const same =
+      stored.description === e.description &&
+      stored.amountPesewas === e.amountPesewas &&
+      stored.categoryId === e.categoryId &&
+      stored.expenseDate === e.expenseDate &&
+      stored.recordedBy === e.recordedBy &&
+      stored.purchasedBy === e.purchasedBy &&
+      stored.notes === e.notes;
+    return { id: stored.id, outcome: same ? "same" : "different", storedAmountPesewas: stored.amountPesewas };
   });
+}
+
+/** Insert once per clientRequestId and return the expense id (new or existing). */
+export async function insertExpenseIdempotent(e: NewExpense): Promise<string> {
+  return (await insertExpenseOnce(e)).id;
 }
 
 /**

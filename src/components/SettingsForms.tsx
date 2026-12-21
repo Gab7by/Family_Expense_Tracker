@@ -5,6 +5,7 @@ import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, useTransition } from "react";
 import { toast } from "sonner";
+import { callAction } from "@/lib/call-action";
 import { saveFamilyName } from "@/app/actions/settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +20,7 @@ export function FamilyNameForm({ initial }: { initial: string }) {
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const res = await saveFamilyName(name);
+          const res = await callAction(() => saveFamilyName(name));
           if (!res.ok) return void toast.error(res.error);
           toast.success("Family name saved");
           router.refresh();

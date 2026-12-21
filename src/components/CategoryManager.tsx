@@ -4,6 +4,7 @@ import { ArchiveRestore, Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { callAction } from "@/lib/call-action";
 import { addCategory, removeCategory, unarchiveCategory, updateCategory } from "@/app/actions/categories";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import {
@@ -91,7 +92,7 @@ function CategoryRow({ category }: { category: Category }) {
 
   const remove = () =>
     start(async () => {
-      const res = await removeCategory(category.id);
+      const res = await callAction(() => removeCategory(category.id));
       setConfirming(false);
       if (!res.ok) return void toast.error(res.error);
       toast.success(
@@ -110,7 +111,7 @@ function CategoryRow({ category }: { category: Category }) {
           submitLabel="Save"
           onCancel={() => setEditing(false)}
           onSubmit={async (v) => {
-            const res = await updateCategory(category.id, v);
+            const res = await callAction(() => updateCategory(category.id, v));
             if (!res.ok) {
               toast.error(res.error);
               return false;
@@ -178,7 +179,7 @@ function ArchivedRow({ category }: { category: Category }) {
         disabled={pending}
         onClick={() =>
           start(async () => {
-            const res = await unarchiveCategory(category.id);
+            const res = await callAction(() => unarchiveCategory(category.id));
             if (!res.ok) return void toast.error(res.error);
             toast.success(`"${category.name}" is back on the Add form`);
             router.refresh();
@@ -213,7 +214,7 @@ export function CategoryManager({ categories }: { categories: Category[] }) {
             submitLabel="Add category"
             onCancel={() => setAdding(false)}
             onSubmit={async (v) => {
-              const res = await addCategory(v);
+              const res = await callAction(() => addCategory(v));
               if (!res.ok) {
                 toast.error(res.error);
                 return false;
