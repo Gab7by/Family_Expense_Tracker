@@ -1,5 +1,5 @@
 import "server-only";
-import { sql, withDb } from "./db";
+import { sql, withDb, type Queryable } from "./db";
 import type { Budget, Category, DateRange, Expense, FamilySettings, ISODate, Member } from "./types";
 
 import { isUuid } from "./ids";
@@ -146,4 +146,69 @@ export async function insertExpenseIdempotent(e: NewExpense): Promise<string> {
     const [r] = await sql<{ id: string }[]>`select id from expenses where client_request_id = ${e.clientRequestId}`;
     return r.id;
   });
+}
+
+/**
+ * Remove a category: deleted outright when no expense (live or deleted) uses it, otherwise archived
+ * and its budget dropped, so past expenses keep their category.
+ */
+export async function removeCategoryRow(id: string): Promise<"deleted" | "archived" | "missing"> {
+  if (!isUuid(id)) return "missing";
+  return withDb(async () => {
+    try {
+      const del = await sql`
+        delete from categories
+        where id = ${id} and not exists (select 1 from expenses where category_id = ${id})`;
+      if (del.count === 1) return "deleted";
+    } catch (e) {
+      // An expense saved in between: the foreign key refuses the delete, so archive instead.
+      if ((e as { code?: string }).code !== "23503") throw e;
+    }
+    const archived = await sql.begin(async (tx) => {
+      const r = await tx`update categories set archived = true where id = ${id}`;
+      await tx`delete from budgets where category_id = ${id}`;
+      return r.count;
+    });
+    return archived === 1 ? "archived" : "missing";
+  });
+}
+
+/** Set a category's monthly budget, or remove it with null. */
+export async function setBudgetRow(categoryId: string, pesewas: number | null): Promise<void> {
+  await withDb(async () => {
+    if (pesewas === null) {
+      await sql`delete from budgets where category_id = ${categoryId}`;
+    } else {
+      await sql`
+        insert into budgets (category_id, monthly_limit_pesewas) values (${categoryId}, ${pesewas})
+        on conflict (category_id) do update set monthly_limit_pesewas = excluded.monthly_limit_pesewas`;
+    }
+  });
+}
+
+/** Permanently delete expenses that have sat in "Recently deleted" longer than `days`. Returns how many. */
+export async function purgeDeletedOlderThan(days: number): Promise<number> {
+  return withDb(async () => {
+    const r = await sql`delete from expenses where deleted_at < now() - make_interval(days => ${days})`;
+    return r.count;
+  });
+}
+
+/**
+ * Hide or unhide a member. Refuses to hide the last visible member, which would leave
+ * the name picker empty and lock everyone out.
+ */
+export async function setMemberActiveRow(id: string, active: boolean, q: Queryable = sql): Promise<"ok" | "last" | "missing"> {
+  if (!isUuid(id)) return "missing";
+  const run = async () => {
+    const r = active
+      ? await q`update members set active = true where id = ${id}`
+      : await q`
+          update members set active = false
+          where id = ${id} and exists (select 1 from members where active and id <> ${id})`;
+    if (r.count === 1) return "ok" as const;
+    const [found] = await q<{ n: number }[]>`select count(*)::int n from members where id = ${id}`;
+    return found.n === 0 ? ("missing" as const) : ("last" as const);
+  };
+  return q === sql ? withDb(run) : run();
 }

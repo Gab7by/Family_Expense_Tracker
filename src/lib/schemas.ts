@@ -47,3 +47,23 @@ export type ExpenseInput = z.output<typeof expenseInputSchema>;
 export function categoriesForForm(all: Category[], currentCategoryId?: string): Category[] {
   return all.filter((c) => !c.archived || c.id === currentCategoryId);
 }
+
+/** The fixed colour choices for categories (the seed palette). */
+export const CATEGORY_COLORS = [
+  "#16a34a", "#2563eb", "#ca8a04", "#0891b2", "#7c3aed", "#b45309", "#4f46e5", "#dc2626",
+  "#db2777", "#0d9488", "#ea580c", "#c026d3", "#9333ea", "#475569", "#78716c",
+] as const;
+
+export const categoryInputSchema = z.object({
+  name: z.string().trim().min(1, "Enter a category name").max(40, "Keep category names under 40 letters"),
+  color: z.string().refine((c) => (CATEGORY_COLORS as readonly string[]).includes(c), "Pick a colour from the list"),
+});
+export type CategoryInput = z.infer<typeof categoryInputSchema>;
+
+/** Budget box: empty removes the budget, otherwise a positive amount like the expense form takes. */
+export function parseBudgetAmount(input: string): { ok: true; pesewas: number | null } | { ok: false; error: string } {
+  if (input.trim() === "") return { ok: true, pesewas: null };
+  const p = parseAmount(input);
+  if (p === null || p <= 0) return { ok: false, error: AMOUNT_ERROR };
+  return { ok: true, pesewas: p };
+}

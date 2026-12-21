@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { fail, firstIssue, isUniqueViolation, MEMBER_COLORS, ok, unexpected } from "@/lib/action-utils";
-import { isUuid } from "@/lib/data";
+import { isUuid, setMemberActiveRow } from "@/lib/data";
 import { sql } from "@/lib/db";
 import type { ActionResult } from "@/lib/types";
 
@@ -42,9 +42,10 @@ export async function renameMember(id: string, name: string): Promise<ActionResu
 }
 
 export async function setMemberActive(id: string, active: boolean): Promise<ActionResult> {
-  if (!isUuid(id)) return fail("That person wasn't found");
   try {
-    await sql`update members set active = ${active} where id = ${id}`;
+    const result = await setMemberActiveRow(id, active);
+    if (result === "missing") return fail("That person wasn't found");
+    if (result === "last") return fail("Keep at least one person on the list");
     revalidatePath("/", "layout");
     return ok(undefined);
   } catch (e) {

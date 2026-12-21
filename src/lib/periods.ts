@@ -155,3 +155,13 @@ export function periodLabel(kind: PeriodKind, date: ISODate): string {
   if (kind === "week") return rangeLabel(periodRange("week", date));
   return monthLongLabel(date);
 }
+
+/** "Deleted today" / "Deleted yesterday" / "Deleted 3 days ago", counted in Accra calendar days. */
+export function deletedAgo(deletedAtIso: string, now: Date = new Date()): string {
+  const from = parse(toAccraDate(new Date(deletedAtIso)));
+  const to = parse(todayInAccra(now));
+  const days = Math.max(0, Math.round((to.getTime() - from.getTime()) / 86_400_000));
+  if (days === 0) return "Deleted today";
+  if (days === 1) return "Deleted yesterday";
+  return `Deleted ${days} days ago`;
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, todayInAccra } from "@/lib/periods";
-import { categoriesForForm, expenseInputSchema } from "@/lib/schemas";
+import { AMOUNT_ERROR, CATEGORY_COLORS, categoriesForForm, categoryInputSchema, expenseInputSchema, parseBudgetAmount } from "@/lib/schemas";
 import type { Category } from "@/lib/types";
 
 const CAT = "11111111-1111-4111-8111-111111111111";
@@ -66,5 +66,35 @@ describe("categoriesForForm", () => {
   it("shows active categories plus the expense's own archived one", () => {
     expect(categoriesForForm(cats, "b").map((c) => c.id)).toEqual(["a", "b"]);
     expect(categoriesForForm(cats).map((c) => c.id)).toEqual(["a"]);
+  });
+});
+
+describe("categoryInputSchema", () => {
+  it("trims the name and accepts a palette colour", () => {
+    expect(categoryInputSchema.parse({ name: "  Gas  ", color: CATEGORY_COLORS[0] })).toEqual({ name: "Gas", color: CATEGORY_COLORS[0] });
+  });
+  it("rejects an empty or long name and an off-palette colour", () => {
+    expect(categoryInputSchema.safeParse({ name: " ", color: CATEGORY_COLORS[0] }).error?.issues[0].message).toBe("Enter a category name");
+    expect(categoryInputSchema.safeParse({ name: "x".repeat(41), color: CATEGORY_COLORS[0] }).error?.issues[0].message).toBe(
+      "Keep category names under 40 letters",
+    );
+    expect(categoryInputSchema.safeParse({ name: "Gas", color: "#123456" }).error?.issues[0].message).toBe("Pick a colour from the list");
+  });
+  it("offers 15 distinct colours", () => {
+    expect(new Set(CATEGORY_COLORS).size).toBe(15);
+  });
+});
+
+describe("parseBudgetAmount", () => {
+  it("treats an empty box as no budget", () => {
+    expect(parseBudgetAmount("  ")).toEqual({ ok: true, pesewas: null });
+  });
+  it("parses amounts like the expense form", () => {
+    expect(parseBudgetAmount("1,500")).toEqual({ ok: true, pesewas: 150000 });
+    expect(parseBudgetAmount("GH₵ 250.50")).toEqual({ ok: true, pesewas: 25050 });
+  });
+  it("rejects words and zero", () => {
+    expect(parseBudgetAmount("abc")).toEqual({ ok: false, error: AMOUNT_ERROR });
+    expect(parseBudgetAmount("0")).toEqual({ ok: false, error: AMOUNT_ERROR });
   });
 });

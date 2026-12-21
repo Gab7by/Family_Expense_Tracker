@@ -26,7 +26,10 @@ function createClient() {
   });
 }
 
-type Sql = ReturnType<typeof createClient>;
+export type Sql = ReturnType<typeof createClient>;
+/** The client or a transaction from sql.begin: both run tagged queries. */
+type SqlTypes = Sql extends postgres.Sql<infer T> ? T : never;
+export type Queryable = Sql | postgres.TransactionSql<SqlTypes>;
 
 const globalForDb = globalThis as unknown as { __fetSql?: Sql; __fetGeneration?: number };
 

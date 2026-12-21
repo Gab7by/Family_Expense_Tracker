@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  deletedAgo,
   addMonths,
   daysInRange,
   isValidISODate,
@@ -76,5 +77,14 @@ describe("helpers", () => {
     expect(monthKey("2026-12-21")).toBe("2026-12");
     expect(addMonths("2026-12-21", 1)).toBe("2027-01-21");
     expect(addMonths("2026-03-31", -1)).toBe("2026-02-28");
+  });
+});
+
+describe("deletedAgo", () => {
+  const now = new Date("2026-12-21T09:00:00Z"); // 09:00 in Accra
+  it("counts Accra calendar days, not 24-hour blocks", () => {
+    expect(deletedAgo("2026-12-21T00:30:00Z", now)).toBe("Deleted today");
+    expect(deletedAgo("2026-12-20T23:59:00Z", now)).toBe("Deleted yesterday");
+    expect(deletedAgo("2026-12-18T12:00:00Z", now)).toBe("Deleted 3 days ago");
   });
 });

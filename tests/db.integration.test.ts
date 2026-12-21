@@ -22,7 +22,7 @@ describe.skipIf(!hasDb)("database (integration)", async () => {
 
   afterAll(async () => {
     await sql`delete from expenses where recorded_by = ${memberId}`;
-    await sql`delete from categories where id = ${categoryId}`;
+    await sql`delete from categories where id = ${categoryId} or name like ${tag + "%"}`;
     await sql`delete from members where id = ${memberId}`;
     await sql.end({ timeout: 5 });
   });
@@ -89,5 +89,53 @@ describe.skipIf(!hasDb)("database (integration)", async () => {
     const inRange = await data.listExpenses({ memberId, range: { from: "2026-12-21", to: "2026-12-21" } });
     expect(inRange.every((e) => e.expenseDate === "2026-12-21")).toBe(true);
     expect(await data.allTimeTotal()).toBeGreaterThan(0);
+  });
+  it("removing an unused category deletes it", async () => {
+    const [c] = await sql<{ id: string }[]>`insert into categories (name) values (${tag + "-unused"}) returning id`;
+    expect(await data.removeCategoryRow(c.id)).toBe("deleted");
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int n from categories where id = ${c.id}`;
+    expect(n).toBe(0);
+    expect(await data.removeCategoryRow(randomUUID())).toBe("missing");
+  });
+
+  it("removing a used category archives it, keeps its expenses and drops its budget", async () => {
+    await data.setBudgetRow(categoryId, 50000);
+    expect((await data.listBudgets()).find((b) => b.categoryId === categoryId)?.monthlyLimitPesewas).toBe(50000);
+    expect(await data.removeCategoryRow(categoryId)).toBe("archived");
+    const all = await data.listCategories({ includeArchived: true });
+    expect(all.find((c) => c.id === categoryId)?.archived).toBe(true);
+    expect((await data.listExpenses({ categoryId })).length).toBeGreaterThan(0);
+    expect((await data.listBudgets()).find((b) => b.categoryId === categoryId)).toBeUndefined();
+    await sql`update categories set archived = false where id = ${categoryId}`;
+  });
+
+  it("setting an empty budget removes it", async () => {
+    await data.setBudgetRow(categoryId, 1000);
+    await data.setBudgetRow(categoryId, 2000);
+    expect((await data.listBudgets()).find((b) => b.categoryId === categoryId)?.monthlyLimitPesewas).toBe(2000);
+    await data.setBudgetRow(categoryId, null);
+    expect((await data.listBudgets()).find((b) => b.categoryId === categoryId)).toBeUndefined();
+  });
+
+  it("purges expenses deleted more than 30 days ago and keeps recent ones", async () => {
+    const old = await data.insertExpenseIdempotent(row({ description: `${tag} old deleted` }));
+    const recent = await data.insertExpenseIdempotent(row({ description: `${tag} recent deleted` }));
+    await sql`update expenses set deleted_at = now() - interval '31 days' where id = ${old}`;
+    await sql`update expenses set deleted_at = now() - interval '29 days' where id = ${recent}`;
+    expect(await data.purgeDeletedOlderThan(30)).toBeGreaterThanOrEqual(1);
+    expect(await data.getExpense(old)).toBeNull();
+    expect(await data.getExpense(recent)).not.toBeNull();
+  });
+  it("hides and unhides a member but never the last visible one", async () => {
+    expect(await data.setMemberActiveRow(memberId, false)).toBe("ok");
+    expect((await data.listMembers()).find((m) => m.id === memberId)).toBeUndefined();
+    expect(await data.setMemberActiveRow(memberId, true)).toBe("ok");
+    expect((await data.listMembers()).find((m) => m.id === memberId)).toBeDefined();
+    expect(await data.setMemberActiveRow(randomUUID(), true)).toBe("missing");
+    await sql.begin(async (tx) => {
+      await tx`update members set active = false where id <> ${memberId}`;
+      expect(await data.setMemberActiveRow(memberId, false, tx)).toBe("last");
+      throw new Error("rollback");
+    }).catch((e: Error) => expect(e.message).toBe("rollback"));
   });
 });
