@@ -16,6 +16,8 @@ describe.skipIf(!hasDb)("database (integration)", async () => {
   beforeAll(async () => {
     const [m] = await sql<{ id: string }[]>`insert into members (display_name) values (${tag}) returning id`;
     memberId = m.id;
+    // A second visible person, so hiding the first is never "the last one" whatever else is in the database.
+    await sql`insert into members (display_name) values (${tag + "-other"})`;
     const [c] = await sql<{ id: string }[]>`insert into categories (name) values (${tag}) returning id`;
     categoryId = c.id;
   });
@@ -23,7 +25,7 @@ describe.skipIf(!hasDb)("database (integration)", async () => {
   afterAll(async () => {
     await sql`delete from expenses where recorded_by = ${memberId}`;
     await sql`delete from categories where id = ${categoryId} or name like ${tag + "%"}`;
-    await sql`delete from members where id = ${memberId}`;
+    await sql`delete from members where id = ${memberId} or display_name like ${tag + "%"}`;
     await sql.end({ timeout: 5 });
   });
 
