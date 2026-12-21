@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { addDays, todayInAccra } from "@/lib/periods";
+import { categoriesForForm, expenseInputSchema } from "@/lib/schemas";
+import type { Category } from "@/lib/types";
+
+const CAT = "11111111-1111-4111-8111-111111111111";
+const MEMBER = "22222222-2222-4222-8222-222222222222";
+const valid = {
+  clientRequestId: "33333333-3333-4333-8333-333333333333",
+  description: "  Rice and oil  ",
+  amount: "12.50",
+  categoryId: CAT,
+  expenseDate: todayInAccra(),
+  purchasedBy: "",
+  notes: "",
+};
+
+const errorFor = (over: Partial<typeof valid>) => {
+  const r = expenseInputSchema.safeParse({ ...valid, ...over });
+  return r.success ? null : r.error.issues[0].message;
+};
+
+describe("expenseInputSchema", () => {
+  it("transforms a valid form into a clean expense", () => {
+    const r = expenseInputSchema.parse(valid);
+    expect(r).toEqual({
+      clientRequestId: valid.clientRequestId,
+      description: "Rice and oil",
+      amountPesewas: 1250,
+      categoryId: CAT,
+      expenseDate: todayInAccra(),
+      purchasedBy: null,
+      notes: null,
+    });
+  });
+
+  it("keeps purchasedBy and notes when given", () => {
+    const r = expenseInputSchema.parse({ ...valid, purchasedBy: MEMBER, notes: " for school " });
+    expect(r.purchasedBy).toBe(MEMBER);
+    expect(r.notes).toBe("for school");
+  });
+
+  it("explains each problem in plain words", () => {
+    expect(errorFor({ description: "   " })).toBe("Enter what the money was spent on");
+    expect(errorFor({ amount: "abc" })).toBe("Enter an amount like 25 or 12.50");
+    expect(errorFor({ amount: "0" })).toBe("Enter an amount like 25 or 12.50");
+    expect(errorFor({ categoryId: "" })).toBe("Pick a category");
+    expect(errorFor({ expenseDate: addDays(todayInAccra(), 1) })).toBe("The date can't be in the future");
+    expect(errorFor({ expenseDate: "2026-02-30" })).toBe("Pick a valid date");
+    expect(errorFor({ description: "x".repeat(121) })).toBe("Keep the description under 120 letters");
+    expect(errorFor({ notes: "x".repeat(501) })).toBe("Keep notes under 500 letters");
+  });
+
+  it("accepts today and past dates", () => {
+    expect(errorFor({ expenseDate: todayInAccra() })).toBeNull();
+    expect(errorFor({ expenseDate: "2024-01-01" })).toBeNull();
+  });
+});
+
+describe("categoriesForForm", () => {
+  const cats: Category[] = [
+    { id: "a", name: "Food", color: "#000", icon: "x", sortOrder: 1, archived: false },
+    { id: "b", name: "Old", color: "#000", icon: "x", sortOrder: 2, archived: true },
+    { id: "c", name: "Older", color: "#000", icon: "x", sortOrder: 3, archived: true },
+  ];
+  it("shows active categories plus the expense's own archived one", () => {
+    expect(categoriesForForm(cats, "b").map((c) => c.id)).toEqual(["a", "b"]);
+    expect(categoriesForForm(cats).map((c) => c.id)).toEqual(["a"]);
+  });
+});
