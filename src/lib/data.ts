@@ -1,5 +1,5 @@
 import "server-only";
-import { sql } from "./db";
+import { sql, withDb } from "./db";
 import type { Budget, Category, DateRange, Expense, FamilySettings, ISODate, Member } from "./types";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,36 +45,46 @@ function toExpense(r: ExpenseRow): Expense {
 }
 
 export async function getSettings(): Promise<FamilySettings | null> {
-  const rows = await sql<{ family_name: string }[]>`select family_name from family_settings where id = 1`;
-  return rows[0] ? { familyName: rows[0].family_name, currency: "GHS", timezone: "Africa/Accra" } : null;
+  return withDb(async () => {
+    const rows = await sql<{ family_name: string }[]>`select family_name from family_settings where id = 1`;
+    return rows[0] ? { familyName: rows[0].family_name, currency: "GHS", timezone: "Africa/Accra" } : null;
+  });
 }
 
 export async function listMembers(opts?: { includeHidden?: boolean }): Promise<Member[]> {
-  const rows = await sql<{ id: string; display_name: string; color: string; active: boolean; sort_order: number }[]>`
-    select id, display_name, color, active, sort_order from members
-    ${opts?.includeHidden ? sql`` : sql`where active`}
-    order by sort_order, lower(display_name)`;
-  return rows.map((r) => ({ id: r.id, displayName: r.display_name, color: r.color, active: r.active, sortOrder: r.sort_order }));
+  return withDb(async () => {
+    const rows = await sql<{ id: string; display_name: string; color: string; active: boolean; sort_order: number }[]>`
+      select id, display_name, color, active, sort_order from members
+      ${opts?.includeHidden ? sql`` : sql`where active`}
+      order by sort_order, lower(display_name)`;
+    return rows.map((r) => ({ id: r.id, displayName: r.display_name, color: r.color, active: r.active, sortOrder: r.sort_order }));
+  });
 }
 
 export async function listCategories(opts?: { includeArchived?: boolean }): Promise<Category[]> {
-  const rows = await sql<{ id: string; name: string; color: string; icon: string; sort_order: number; archived: boolean }[]>`
-    select id, name, color, icon, sort_order, archived from categories
-    ${opts?.includeArchived ? sql`` : sql`where not archived`}
-    order by sort_order, lower(name)`;
-  return rows.map((r) => ({ id: r.id, name: r.name, color: r.color, icon: r.icon, sortOrder: r.sort_order, archived: r.archived }));
+  return withDb(async () => {
+    const rows = await sql<{ id: string; name: string; color: string; icon: string; sort_order: number; archived: boolean }[]>`
+      select id, name, color, icon, sort_order, archived from categories
+      ${opts?.includeArchived ? sql`` : sql`where not archived`}
+      order by sort_order, lower(name)`;
+    return rows.map((r) => ({ id: r.id, name: r.name, color: r.color, icon: r.icon, sortOrder: r.sort_order, archived: r.archived }));
+  });
 }
 
 export async function listBudgets(): Promise<Budget[]> {
-  const rows = await sql<{ category_id: string; monthly_limit_pesewas: number }[]>`
-    select category_id, monthly_limit_pesewas from budgets`;
-  return rows.map((r) => ({ categoryId: r.category_id, monthlyLimitPesewas: r.monthly_limit_pesewas }));
+  return withDb(async () => {
+    const rows = await sql<{ category_id: string; monthly_limit_pesewas: number }[]>`
+      select category_id, monthly_limit_pesewas from budgets`;
+    return rows.map((r) => ({ categoryId: r.category_id, monthlyLimitPesewas: r.monthly_limit_pesewas }));
+  });
 }
 
 export async function getExpense(id: string): Promise<Expense | null> {
-  if (!isUuid(id)) return null;
-  const rows = await sql<ExpenseRow[]>`select * from expenses where id = ${id}`;
-  return rows[0] ? toExpense(rows[0]) : null;
+  return withDb(async () => {
+    if (!isUuid(id)) return null;
+    const rows = await sql<ExpenseRow[]>`select * from expenses where id = ${id}`;
+    return rows[0] ? toExpense(rows[0]) : null;
+  });
 }
 
 export type ExpenseFilter = {
@@ -87,25 +97,29 @@ export type ExpenseFilter = {
 };
 
 export async function listExpenses(f: ExpenseFilter = {}): Promise<Expense[]> {
-  const deleted = f.deleted ?? "exclude";
-  const search = f.search?.trim();
-  const rows = await sql<ExpenseRow[]>`
-    select * from expenses
-    where true
-    ${deleted === "exclude" ? sql`and deleted_at is null` : deleted === "only" ? sql`and deleted_at is not null` : sql``}
-    ${f.range ? sql`and expense_date between ${f.range.from} and ${f.range.to}` : sql``}
-    ${isUuid(f.categoryId) ? sql`and category_id = ${f.categoryId}` : sql``}
-    ${isUuid(f.memberId) ? sql`and (recorded_by = ${f.memberId} or purchased_by = ${f.memberId})` : sql``}
-    ${search ? sql`and description ilike ${"%" + escapeLike(search) + "%"} escape '\\'` : sql``}
-    order by ${deleted === "only" ? sql`deleted_at desc` : sql`expense_date desc, created_at desc`}
-    ${f.limit ? sql`limit ${f.limit}` : sql``}`;
-  return rows.map(toExpense);
+  return withDb(async () => {
+    const deleted = f.deleted ?? "exclude";
+    const search = f.search?.trim();
+    const rows = await sql<ExpenseRow[]>`
+      select * from expenses
+      where true
+      ${deleted === "exclude" ? sql`and deleted_at is null` : deleted === "only" ? sql`and deleted_at is not null` : sql``}
+      ${f.range ? sql`and expense_date between ${f.range.from} and ${f.range.to}` : sql``}
+      ${isUuid(f.categoryId) ? sql`and category_id = ${f.categoryId}` : sql``}
+      ${isUuid(f.memberId) ? sql`and (recorded_by = ${f.memberId} or purchased_by = ${f.memberId})` : sql``}
+      ${search ? sql`and description ilike ${"%" + escapeLike(search) + "%"} escape '\\'` : sql``}
+      order by ${deleted === "only" ? sql`deleted_at desc` : sql`expense_date desc, created_at desc`}
+      ${f.limit ? sql`limit ${f.limit}` : sql``}`;
+    return rows.map(toExpense);
+  });
 }
 
 export async function allTimeTotal(): Promise<number> {
-  const [r] = await sql<{ total: number }[]>`
-    select coalesce(sum(amount_pesewas), 0)::bigint as total from expenses where deleted_at is null`;
-  return r.total;
+  return withDb(async () => {
+    const [r] = await sql<{ total: number }[]>`
+      select coalesce(sum(amount_pesewas), 0)::bigint as total from expenses where deleted_at is null`;
+    return r.total;
+  });
 }
 
 export type NewExpense = {
@@ -121,12 +135,14 @@ export type NewExpense = {
 
 /** Insert once per clientRequestId; a retry returns the id of the first insert. */
 export async function insertExpenseIdempotent(e: NewExpense): Promise<string> {
-  await sql`
-    insert into expenses (client_request_id, description, amount_pesewas, category_id, expense_date,
-                          recorded_by, purchased_by, notes, updated_by)
-    values (${e.clientRequestId}, ${e.description}, ${e.amountPesewas}, ${e.categoryId}, ${e.expenseDate},
-            ${e.recordedBy}, ${e.purchasedBy}, ${e.notes}, ${e.recordedBy})
-    on conflict (client_request_id) do nothing`;
-  const [r] = await sql<{ id: string }[]>`select id from expenses where client_request_id = ${e.clientRequestId}`;
-  return r.id;
+  return withDb(async () => {
+    await sql`
+      insert into expenses (client_request_id, description, amount_pesewas, category_id, expense_date,
+                            recorded_by, purchased_by, notes, updated_by)
+      values (${e.clientRequestId}, ${e.description}, ${e.amountPesewas}, ${e.categoryId}, ${e.expenseDate},
+              ${e.recordedBy}, ${e.purchasedBy}, ${e.notes}, ${e.recordedBy})
+      on conflict (client_request_id) do nothing`;
+    const [r] = await sql<{ id: string }[]>`select id from expenses where client_request_id = ${e.clientRequestId}`;
+    return r.id;
+  });
 }

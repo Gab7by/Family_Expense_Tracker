@@ -16,12 +16,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[15rem_1fr]">
-      <aside className="hidden border-r bg-sidebar px-3 py-5 md:sticky md:top-0 md:flex md:h-dvh md:flex-col">
+      <aside className="hidden border-r bg-sidebar md:block">
+        <div className="sticky top-0 flex h-dvh flex-col px-3 py-5">
         <Link href="/" className="px-4 font-heading text-xl font-bold leading-tight text-primary">
           {settings.familyName}
         </Link>
         <div className="mt-4">
           <SideNav />
+        </div>
         </div>
       </aside>
       <div className="flex min-w-0 flex-col">

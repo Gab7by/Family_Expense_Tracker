@@ -1,5 +1,6 @@
 import "server-only";
 import postgres from "postgres";
+import { withConnectionRetry } from "./retry";
 
 /**
  * The only place the app talks to the database. Server-side only: the
@@ -9,22 +10,25 @@ function createClient() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set");
   return postgres(url, {
-    prepare: false, // required by the Supabase transaction pooler
-    max: 5,
-    idle_timeout: 20,
+    // Use Supabase's *session* pooler (port 5432). postgres.js queues extra
+    // queries on busy connections, which hangs on the transaction pooler (6543).
+    prepare: false,
+    max: 3,
+    idle_timeout: 10,
     connect_timeout: 15,
     types: {
       // bigint (pesewas) as a JS number; amounts are far below 2^53.
       bigint: { to: 20, from: [20], serialize: (x: number) => String(x), parse: (x: string) => Number(x) },
       // Keep DATE columns as plain 'yyyy-MM-dd' strings (no timezone shifts).
-      date: { to: 1082, from: [1082], serialize: (x: string) => x, parse: (x: string) => x },
+      // Own key, so the driver's default timestamp handling stays intact.
+      calendarDate: { to: 1082, from: [1082], serialize: (x: string) => x, parse: (x: string) => x },
     },
   });
 }
 
 type Sql = ReturnType<typeof createClient>;
 
-const globalForDb = globalThis as unknown as { __fetSql?: Sql };
+const globalForDb = globalThis as unknown as { __fetSql?: Sql; __fetGeneration?: number };
 
 /** Lazily created so importing this module never needs the env var. */
 export const sql: Sql = new Proxy((() => {}) as unknown as Sql, {
@@ -37,3 +41,24 @@ export const sql: Sql = new Proxy((() => {}) as unknown as Sql, {
     return Reflect.apply(globalForDb.__fetSql as unknown as (...a: unknown[]) => unknown, undefined, args);
   },
 });
+
+const generation = () => globalForDb.__fetGeneration ?? 0;
+
+/**
+ * Drop every pooled connection (e.g. after they went stale) so the next query
+ * opens fresh ones. Only the first caller that saw pool `seenGeneration` fail
+ * replaces it; parallel callers then just retry on the new pool.
+ */
+export async function resetDb(seenGeneration: number): Promise<void> {
+  if (seenGeneration !== generation()) return;
+  globalForDb.__fetGeneration = generation() + 1;
+  const old = globalForDb.__fetSql;
+  globalForDb.__fetSql = undefined;
+  if (old) await old.end({ timeout: 0 }).catch(() => {});
+}
+
+/** Run a read (or idempotent write), recovering once from dead or stuck connections. */
+export function withDb<T>(fn: () => Promise<T>): Promise<T> {
+  const seen = generation();
+  return withConnectionRetry(fn, { onStale: () => resetDb(seen) });
+}
