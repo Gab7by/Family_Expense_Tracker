@@ -15,6 +15,7 @@ export const metadata: Metadata = {
   description: "Our family's shared expense tracker",
   robots: { index: false, follow: false },
   appleWebApp: { capable: true, title: "Family Expenses", statusBarStyle: "default" },
+  icons: { icon: "/favicon.ico", apple: "/apple-touch-icon.png" },
 };
 
 export const viewport: Viewport = {
