@@ -63,7 +63,7 @@ function incomeTables(doc: DocWithTable, income: IncomeSection, startY: number) 
     startY,
     head: [["Date", "Description", "Source", "Amount", "Received by", "Recorded by", "Notes"]],
     body: income.rows.map((r) => [dayMonthYear(r.date), r.description, r.source, money(r.amountPesewas), r.receivedBy, r.recordedBy, r.notes]),
-    foot: [["Total income", "", "", money(income.total), "", "", ""]],
+    foot: [["Total", "", "", money(income.total), "", "", ""]],
     showFoot: "lastPage",
     columnStyles: { 0: { cellWidth: 58 }, 3: { cellWidth: 72 } },
     didParseCell: alignRight([3]),
