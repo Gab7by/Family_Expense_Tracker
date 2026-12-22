@@ -1,4 +1,4 @@
-import type { ExpenseFormValues } from "./schemas";
+import type { ExpenseFormValues, IncomeFormValues } from "./schemas";
 import type { ISODate } from "./types";
 
 /**
@@ -21,6 +21,22 @@ export function valuesAfterSave(
     categoryId: saved.categoryId,
     expenseDate: effectiveDate(saved.expenseDate, opts.dateTouched, opts.today),
     purchasedBy: "",
+    notes: "",
+  };
+}
+
+/** The same for the income form: fresh request id, same source, same date rule. */
+export function incomeValuesAfterSave(
+  saved: IncomeFormValues,
+  opts: { dateTouched: boolean; today: ISODate; newId: () => string },
+): IncomeFormValues {
+  return {
+    clientRequestId: opts.newId(),
+    description: "",
+    amount: "",
+    sourceId: saved.sourceId,
+    receivedDate: effectiveDate(saved.receivedDate, opts.dateTouched, opts.today),
+    receivedBy: "",
     notes: "",
   };
 }

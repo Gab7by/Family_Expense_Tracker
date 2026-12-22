@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createExpense, updateExpense } from "@/app/actions/expenses";
-import { CategoryIcon } from "@/components/CategoryIcon";
+import { AmountField, ChipPicker } from "@/components/form-fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useOnline } from "@/hooks/use-online";
 import { callAction } from "@/lib/call-action";
 import { effectiveDate, valuesAfterSave } from "@/lib/expense-form-state";
-import { formatGHS, parseAmount, pesewasToInput } from "@/lib/money";
+import { formatGHS, pesewasToInput } from "@/lib/money";
 import { expenseInputSchema, type ExpenseFormValues } from "@/lib/schemas";
 import type { Category, Expense, ISODate, Member } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -100,7 +100,6 @@ export function ExpenseForm({ mode, expense, categories, members, today }: Props
     });
   };
 
-  const preview = parseAmount(values.amount);
   const disabled = pending || !online;
 
   return (
@@ -112,39 +111,13 @@ export function ExpenseForm({ mode, expense, categories, members, today }: Props
       }}
       className="space-y-6"
     >
-      <div>
-        <Label htmlFor="amount" className="text-sm text-muted-foreground">
-          Amount
-        </Label>
-        <div
-          className={cn(
-            "mt-1 flex items-baseline gap-2 border-b-2 border-input pb-1 focus-within:border-primary",
-            errors.amount && "border-destructive focus-within:border-destructive",
-          )}
-        >
-          <span className="font-heading text-3xl font-semibold text-muted-foreground">GH₵</span>
-          <input
-            ref={amountRef}
-            id="amount"
-            inputMode="decimal"
-            autoComplete="off"
-            autoFocus={mode === "create"}
-            placeholder="0.00"
-            value={values.amount}
-            onChange={(e) => set("amount", e.target.value)}
-            aria-invalid={Boolean(errors.amount)}
-            aria-describedby={errors.amount ? "amount-error" : undefined}
-            className="tabular min-w-0 flex-1 bg-transparent font-heading text-5xl font-bold tracking-tight outline-none placeholder:text-muted-foreground/40"
-          />
-        </div>
-        {errors.amount ? (
-          <p id="amount-error" className="mt-1 text-sm font-medium text-destructive">
-            {errors.amount}
-          </p>
-        ) : (
-          preview !== null && <p className="mt-1 text-sm text-muted-foreground">{formatGHS(preview)}</p>
-        )}
-      </div>
+      <AmountField
+        value={values.amount}
+        onChange={(v) => set("amount", v)}
+        error={errors.amount}
+        autoFocus={mode === "create"}
+        inputRef={amountRef}
+      />
 
       <div className="space-y-2">
         <Label htmlFor="description">What was it for?</Label>
@@ -160,35 +133,13 @@ export function ExpenseForm({ mode, expense, categories, members, today }: Props
         {errors.description && <p className="text-sm font-medium text-destructive">{errors.description}</p>}
       </div>
 
-      <fieldset className="space-y-2">
-        <legend className="mb-2 text-sm font-medium">Category</legend>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Category">
-          {categories.map((c) => {
-            const selected = values.categoryId === c.id;
-            return (
-              <button
-                key={c.id}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={() => set("categoryId", c.id)}
-                className={cn(
-                  "flex min-h-10 items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-sm font-medium transition-colors hover:border-foreground/30",
-                  selected && "border-transparent text-white",
-                )}
-                style={selected ? { backgroundColor: c.color } : undefined}
-              >
-                <CategoryIcon icon={c.icon} className="size-4 shrink-0" />
-                <span className="text-left">
-                  {c.name}
-                  {c.archived && " (archived)"}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        {errors.categoryId && <p className="text-sm font-medium text-destructive">{errors.categoryId}</p>}
-      </fieldset>
+      <ChipPicker
+        legend="Category"
+        options={categories}
+        value={values.categoryId}
+        onChange={(id) => set("categoryId", id)}
+        error={errors.categoryId}
+      />
 
       <div className="space-y-2">
         <Label htmlFor="date">Date</Label>

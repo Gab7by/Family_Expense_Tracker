@@ -1,4 +1,4 @@
-import type { ExpenseFilter } from "./data";
+import type { ExpenseFilter, IncomeFilter } from "./data";
 import { isUuid } from "./ids";
 import { isValidISODate } from "./periods";
 
@@ -29,4 +29,17 @@ export function parseHistoryParams(sp: SearchParams): ExpenseFilter {
   }
   filter.limit = HISTORY_LIMIT;
   return filter;
+}
+
+export type HistoryType = "expense" | "income";
+
+/** Which History tab: ?type=income shows income, anything else shows expenses. */
+export function historyType(sp: SearchParams): HistoryType {
+  return first(sp.type) === "income" ? "income" : "expense";
+}
+
+/** The Income tab uses the same boxes; its "category" box holds an income source. */
+export function parseIncomeHistoryParams(sp: SearchParams): IncomeFilter {
+  const { categoryId, ...rest } = parseHistoryParams(sp);
+  return categoryId ? { ...rest, sourceId: categoryId } : rest;
 }

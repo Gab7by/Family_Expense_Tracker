@@ -8,11 +8,12 @@ import { periodRange } from "@/lib/periods";
 import type { Category, ISODate, Member } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Props = { categories: Category[]; members: Member[]; today: ISODate };
+type Props = { categories: Category[]; members: Member[]; today: ISODate; kind?: "expense" | "income" };
 
 const selectClass = "h-11 w-full rounded-lg border border-input bg-card px-3 text-sm";
 
-export function HistoryFilters({ categories, members, today }: Props) {
+export function HistoryFilters({ categories, members, today, kind = "expense" }: Props) {
+  const groupLabel = kind === "income" ? "Source" : "Category";
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -59,8 +60,8 @@ export function HistoryFilters({ categories, members, today }: Props) {
         />
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <select aria-label="Category" className={selectClass} value={params.get("category") ?? ""} onChange={(e) => update({ category: e.target.value || null })}>
-          <option value="">All categories</option>
+        <select aria-label={groupLabel} className={selectClass} value={params.get("category") ?? ""} onChange={(e) => update({ category: e.target.value || null })}>
+          <option value="">{kind === "income" ? "All sources" : "All categories"}</option>
           {categories.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -108,7 +109,7 @@ export function HistoryFilters({ categories, members, today }: Props) {
             type="button"
             onClick={() => {
               setQ("");
-              router.replace(pathname, { scroll: false });
+              router.replace(kind === "income" ? `${pathname}?type=income` : pathname, { scroll: false });
             }}
             className="inline-flex h-9 items-center gap-1 rounded-full px-3 text-sm font-medium text-muted-foreground hover:text-foreground"
           >

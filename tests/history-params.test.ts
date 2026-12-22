@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HISTORY_LIMIT, parseHistoryParams } from "@/lib/history-params";
+import { HISTORY_LIMIT, historyType, parseHistoryParams, parseIncomeHistoryParams } from "@/lib/history-params";
 
 const CAT = "11111111-1111-4111-8111-111111111111";
 const MEM = "22222222-2222-4222-8222-222222222222";
@@ -30,5 +30,25 @@ describe("parseHistoryParams", () => {
 
   it("uses the first value when a param repeats", () => {
     expect(parseHistoryParams({ q: ["a", "b"] }).search).toBe("a");
+  });
+});
+
+describe("historyType", () => {
+  it("is income only for type=income", () => {
+    expect(historyType({ type: "income" })).toBe("income");
+    expect(historyType({})).toBe("expense");
+    expect(historyType({ type: "other" })).toBe("expense");
+  });
+});
+
+describe("parseIncomeHistoryParams", () => {
+  it("reads the category box as the income source", () => {
+    expect(parseIncomeHistoryParams({ type: "income", q: "salary", category: CAT, member: MEM, from: "2026-12-31", to: "2026-12-01" })).toEqual({
+      search: "salary",
+      sourceId: CAT,
+      memberId: MEM,
+      range: { from: "2026-12-01", to: "2026-12-31" },
+      limit: HISTORY_LIMIT,
+    });
   });
 });

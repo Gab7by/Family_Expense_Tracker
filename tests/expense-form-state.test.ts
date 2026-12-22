@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { effectiveDate, valuesAfterSave } from "@/lib/expense-form-state";
+import { effectiveDate, incomeValuesAfterSave, valuesAfterSave } from "@/lib/expense-form-state";
 import type { ExpenseFormValues } from "@/lib/schemas";
 
 const CAT = "11111111-1111-4111-8111-111111111111";
@@ -37,5 +37,31 @@ describe("valuesAfterSave (Save & add another)", () => {
   });
   it("keeps a picked date for the next entry", () => {
     expect(valuesAfterSave(saved, { dateTouched: true, today: "2027-01-01", newId: () => "x" }).expenseDate).toBe("2026-12-31");
+  });
+});
+
+describe("incomeValuesAfterSave", () => {
+  const saved = {
+    clientRequestId: "old-id",
+    description: "Salary",
+    amount: "4500",
+    sourceId: "salary",
+    receivedDate: "2026-12-20",
+    receivedBy: "ama",
+    notes: "early",
+  };
+  it("keeps the source, clears the rest and takes a fresh request id", () => {
+    expect(incomeValuesAfterSave(saved, { dateTouched: true, today: "2026-12-21", newId: () => "new-id" })).toEqual({
+      clientRequestId: "new-id",
+      description: "",
+      amount: "",
+      sourceId: "salary",
+      receivedDate: "2026-12-20",
+      receivedBy: "",
+      notes: "",
+    });
+  });
+  it("follows today when the date was never changed", () => {
+    expect(incomeValuesAfterSave(saved, { dateTouched: false, today: "2026-12-21", newId: () => "x" }).receivedDate).toBe("2026-12-21");
   });
 });

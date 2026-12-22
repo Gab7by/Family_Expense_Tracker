@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { callAction } from "@/lib/call-action";
 import { deleteExpense, restoreExpense } from "@/app/actions/expenses";
+import { deleteIncome, restoreIncome } from "@/app/actions/income";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,13 +18,16 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-export function DeleteExpenseButton({ id, description }: { id: string; description: string }) {
+/** Delete with confirmation and an Undo toast, for an expense or (kind="income") an income entry. */
+export function DeleteExpenseButton({ id, description, kind = "expense" }: { id: string; description: string; kind?: "expense" | "income" }) {
+  const remove = kind === "income" ? deleteIncome : deleteExpense;
+  const restore = kind === "income" ? restoreIncome : restoreExpense;
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
 
   const undo = async () => {
-    const res = await callAction(() => restoreExpense(id));
+    const res = await callAction(() => restore(id));
     if (res.ok) {
       toast.success(`Restored "${description}"`);
       router.refresh();
@@ -34,7 +38,7 @@ export function DeleteExpenseButton({ id, description }: { id: string; descripti
 
   const confirm = () =>
     start(async () => {
-      const res = await callAction(() => deleteExpense(id));
+      const res = await callAction(() => remove(id));
       setOpen(false);
       if (!res.ok) {
         toast.error(res.error);
