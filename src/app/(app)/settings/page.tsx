@@ -5,7 +5,8 @@ import { OpeningBalanceForm } from "@/components/OpeningBalanceForm";
 import { Panel } from "@/components/Panel";
 import { RecentlyDeleted, type DeletedItem } from "@/components/RecentlyDeleted";
 import { FamilyNameForm, ThemePicker } from "@/components/SettingsForms";
-import { getSettings, listBudgets, listCategories, listExpenses, listIncome, listIncomeSources, purgeDeletedOlderThan } from "@/lib/data";
+import { openingBalanceGuide } from "@/lib/balance";
+import { allTimeIncomeTotal, allTimeTotal, getSettings, listBudgets, listCategories, listExpenses, listIncome, listIncomeSources, purgeDeletedOlderThan } from "@/lib/data";
 import { formatGHS } from "@/lib/money";
 import { deletedAgo, longDate } from "@/lib/periods";
 
@@ -17,14 +18,17 @@ export default async function SettingsPage() {
   // Deleted expenses and income leave "Recently deleted" for good after 30 days. A failure here must not block Settings.
   await purgeDeletedOlderThan(KEEP_DELETED_DAYS).catch((e) => console.error("purge of old deleted entries failed", e));
 
-  const [settings, categories, budgets, deleted, sources, deletedIncome] = await Promise.all([
+  const [settings, categories, budgets, deleted, sources, deletedIncome, expensesRecorded, incomeRecorded] = await Promise.all([
     getSettings(),
     listCategories({ includeArchived: true }),
     listBudgets(),
     listExpenses({ deleted: "only" }),
     listIncomeSources({ includeArchived: true }),
     listIncome({ deleted: "only" }),
+    allTimeTotal(),
+    allTimeIncomeTotal(),
   ]);
+  const guide = openingBalanceGuide(expensesRecorded, incomeRecorded);
   const sourceName = new Map(sources.map((c) => [c.id, c.name]));
   const catName = new Map(categories.map((c) => [c.id, c.name]));
   const now = new Date();
@@ -75,8 +79,9 @@ export default async function SettingsPage() {
 
       <Panel title="Opening balance">
         <p className="mb-3 text-sm text-muted-foreground">
-          Money the family already had before you started recording income. The available balance on the dashboard starts from this amount.
+          The money the family had before the first entry in this app. The balance on the dashboard starts from this amount, then adds every income entry and takes off every expense, whatever its date.
         </p>
+        {guide && <p className="mb-3 text-sm text-muted-foreground">{guide}</p>}
         <OpeningBalanceForm initialPesewas={settings?.openingBalancePesewas ?? 0} />
       </Panel>
 

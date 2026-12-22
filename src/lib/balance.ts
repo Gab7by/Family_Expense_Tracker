@@ -1,4 +1,5 @@
-import { byCategory, monthlyTrend, sumPesewas, type CategoryTotal, type MemberTotal, type Row } from "./aggregate";
+import { byCategory, monthlyTrend, percentChange, sumPesewas, type CategoryTotal, type MemberTotal, type Row } from "./aggregate";
+import { formatGHS } from "./money";
 import type { Income, IncomeSource, ISODate, Member } from "./types";
 
 /** The income fields the totals need. Rows with deletedAt set are always ignored. */
@@ -61,4 +62,41 @@ export function monthlyFlow(income: IncomeRow[], expenses: Row[], endDate: ISODa
   const ins = monthlyTrend(income.map(incomeAsRow), endDate, months);
   const outs = monthlyTrend(expenses, endDate, months);
   return ins.map((m, i) => ({ month: m.month, label: m.label, in: m.total, out: outs[i].total, net: m.total - outs[i].total }));
+}
+
+/** One plain sentence about a report period's money in and out. */
+export function flowSentence(flow: Flow, title: string): string {
+  if (flow.in === 0 && flow.out === 0) return `Nothing came in or went out for ${title}.`;
+  if (flow.net > 0) return `Money in was more than money out for ${title}.`;
+  if (flow.net === 0) return `Money in matched money out for ${title}.`;
+  return `More went out than came in for ${title}.`;
+}
+
+/** Compares this month's income with last month's, rounded to a whole percent. */
+export function incomeChangeSentence(currentIn: number, previous: { label: string; in: number }): string {
+  const change = percentChange(currentIn, previous.in);
+  const was = `${previous.label} (${formatGHS(previous.in)})`;
+  if (change === null) return `No income in ${previous.label} to compare with.`;
+  const rounded = Math.round(change);
+  if (change === 0) return `Income is the same as ${was}.`;
+  if (rounded === 0) return `Income is about the same as ${was}.`;
+  return `Income is ${Math.abs(rounded)}% ${rounded > 0 ? "more" : "less"} than ${was}.`;
+}
+
+/**
+ * The balance counts every recorded entry, whatever its date, on top of the opening balance.
+ * Someone entering the money they hold today has to add back expenses already recorded and
+ * take off income already recorded, or those entries are counted twice. Null when nothing is recorded.
+ */
+export function openingBalanceGuide(expensesPesewas: number, incomePesewas: number): string | null {
+  if (expensesPesewas === 0 && incomePesewas === 0) return null;
+  const parts = [
+    expensesPesewas > 0 && `${formatGHS(expensesPesewas)} of expenses`,
+    incomePesewas > 0 && `${formatGHS(incomePesewas)} of income`,
+  ].filter(Boolean);
+  const recorded = `So far the app has ${parts.join(" and ")} recorded.`;
+  const diff = expensesPesewas - incomePesewas;
+  if (diff === 0) return `${recorded} They cancel out, so you can enter the money you have today as it is.`;
+  const adjust = diff > 0 ? `add ${formatGHS(diff)} to it` : `take ${formatGHS(-diff)} off it`;
+  return `${recorded} If you are entering the money you have today, ${adjust} so those entries are not counted twice.`;
 }

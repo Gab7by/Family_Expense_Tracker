@@ -1,9 +1,8 @@
 import { CategoryTable } from "@/components/CategoryTable";
 import { MemberTable } from "@/components/MemberTable";
 import { Panel } from "@/components/Panel";
-import { percentChange } from "@/lib/aggregate";
 import type { CategoryTotal, MemberTotal } from "@/lib/aggregate";
-import type { Flow, MonthFlow } from "@/lib/balance";
+import { flowSentence, incomeChangeSentence, type Flow, type MonthFlow } from "@/lib/balance";
 import { formatGHS } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -29,7 +28,7 @@ export function IncomeReport({ title, flow, sources, receivers, months }: { titl
           </div>
         </dl>
         <p className="mt-3 text-sm text-muted-foreground">
-          {flow.net >= 0 ? `Money in was more than money out for ${title}.` : `More went out than came in for ${title}.`}
+          {flowSentence(flow, title)}
         </p>
       </Panel>
       <div className="grid gap-6 lg:grid-cols-2">
@@ -52,7 +51,6 @@ export function IncomeReport({ title, flow, sources, receivers, months }: { titl
 function MonthsTable({ months }: { months: MonthFlow[] }) {
   const current = months[months.length - 1];
   const previous = months[months.length - 2];
-  const change = previous ? percentChange(current.in, previous.in) : null;
   return (
     <Panel title="Income and expenses, last 6 months">
       <table className="w-full text-sm">
@@ -76,11 +74,7 @@ function MonthsTable({ months }: { months: MonthFlow[] }) {
         </tbody>
       </table>
       {previous && (
-        <p className="mt-3 text-sm text-muted-foreground">
-          {change === null
-            ? `No income in ${previous.label} to compare with.`
-            : `Income is ${Math.abs(Math.round(change))}% ${change > 0 ? "more" : change < 0 ? "less" : "the same"} than ${previous.label} (${formatGHS(previous.in)}).`}
-        </p>
+        <p className="mt-3 text-sm text-muted-foreground">{incomeChangeSentence(current.in, previous)}</p>
       )}
     </Panel>
   );
