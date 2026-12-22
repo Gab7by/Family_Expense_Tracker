@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import type { NamedTotal, ReportRow } from "./rows";
+import type { IncomeReportRow, IncomeSection, NamedTotal, ReportRow } from "./rows";
 
 const CEDIS = '"GH₵"#,##0.00';
 const SHARE = "0%";
@@ -44,32 +44,79 @@ function expenseSheet(wb: ExcelJS.Workbook, name: string, rows: ReportRow[], tot
   return sheet;
 }
 
-/** Excel workbook: "Expenses" (+ total row), "By category", and "Deleted" when given deleted rows (backup). */
+function incomeSheet(wb: ExcelJS.Workbook, name: string, rows: IncomeReportRow[], total: number | null) {
+  const sheet = wb.addWorksheet(name);
+  sheet.addRow(["Date", "Description", "Source", "Amount", "Received by", "Recorded by", "Notes"]);
+  for (const r of rows) {
+    sheet.addRow([isoToDate(r.date), r.description, r.source, r.amountPesewas / 100, r.receivedBy, r.recordedBy, r.notes]);
+  }
+  if (total !== null) {
+    const t = sheet.addRow(["Total", "", "", total / 100]);
+    t.font = { bold: true };
+  }
+  sheet.getColumn(1).numFmt = "d mmm yyyy";
+  sheet.getColumn(4).numFmt = CEDIS;
+  boldHeader(sheet);
+  fitColumns(sheet);
+}
+
+function totalsSheet(wb: ExcelJS.Workbook, name: string, heading: string, totals: NamedTotal[], total: number) {
+  const sheet = wb.addWorksheet(name);
+  sheet.addRow([heading, "Amount", "Share"]);
+  for (const c of totals) sheet.addRow([c.name, c.total / 100, total > 0 ? c.total / total : 0]);
+  const t = sheet.addRow(["Total", total / 100, total > 0 ? 1 : 0]);
+  t.font = { bold: true };
+  sheet.getColumn(2).numFmt = CEDIS;
+  sheet.getColumn(3).numFmt = SHARE;
+  boldHeader(sheet);
+  fitColumns(sheet);
+}
+
+function summarySheet(wb: ExcelJS.Workbook, summary: NamedTotal[]) {
+  const sheet = wb.addWorksheet("Summary");
+  sheet.addRow(["", "Amount"]);
+  for (const s of summary) sheet.addRow([s.name, s.total / 100]);
+  sheet.getColumn(2).numFmt = CEDIS;
+  boldHeader(sheet);
+  fitColumns(sheet, 14);
+}
+
+function newWorkbook(title: string) {
+  const wb = new ExcelJS.Workbook();
+  wb.title = title;
+  wb.creator = "Family Expenses";
+  wb.created = new Date();
+  return wb;
+}
+
+/**
+ * Excel workbook: "Expenses" (+ total row), "By category", "Deleted" when given deleted rows (backup),
+ * and optionally "Income", "By source", "Deleted income" and "Summary".
+ */
 export async function buildXlsx(
   title: string,
   rows: ReportRow[],
   categoryTotals: NamedTotal[],
   total: number,
-  opts: { deleted?: ReportRow[] } = {},
+  opts: { deleted?: ReportRow[]; income?: IncomeSection; deletedIncome?: IncomeReportRow[]; summary?: NamedTotal[] } = {},
 ): Promise<Buffer> {
-  const wb = new ExcelJS.Workbook();
-  wb.title = title;
-  wb.creator = "Family Expenses";
-  wb.created = new Date();
-
+  const wb = newWorkbook(title);
   expenseSheet(wb, "Expenses", rows, total);
-
-  const cats = wb.addWorksheet("By category");
-  cats.addRow(["Category", "Amount", "Share"]);
-  for (const c of categoryTotals) cats.addRow([c.name, c.total / 100, total > 0 ? c.total / total : 0]);
-  const t = cats.addRow(["Total", total / 100, total > 0 ? 1 : 0]);
-  t.font = { bold: true };
-  cats.getColumn(2).numFmt = CEDIS;
-  cats.getColumn(3).numFmt = SHARE;
-  boldHeader(cats);
-  fitColumns(cats);
-
+  totalsSheet(wb, "By category", "Category", categoryTotals, total);
   if (opts.deleted) expenseSheet(wb, "Deleted", opts.deleted, null);
+  if (opts.income) {
+    incomeSheet(wb, "Income", opts.income.rows, opts.income.total);
+    totalsSheet(wb, "By source", "Source", opts.income.sourceTotals, opts.income.total);
+  }
+  if (opts.deletedIncome) incomeSheet(wb, "Deleted income", opts.deletedIncome, null);
+  if (opts.summary) summarySheet(wb, opts.summary);
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
 
+/** Income-only workbook (History, Income tab): "Income" and "By source". */
+export async function buildIncomeXlsx(title: string, income: IncomeSection): Promise<Buffer> {
+  const wb = newWorkbook(title);
+  incomeSheet(wb, "Income", income.rows, income.total);
+  totalsSheet(wb, "By source", "Source", income.sourceTotals, income.total);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

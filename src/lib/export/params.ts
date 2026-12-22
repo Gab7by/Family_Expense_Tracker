@@ -1,5 +1,5 @@
-import type { ExpenseFilter } from "../data";
-import { first, parseHistoryParams, type SearchParams } from "../history-params";
+import type { ExpenseFilter, IncomeFilter } from "../data";
+import { first, historyType, parseHistoryParams, parseIncomeHistoryParams, type SearchParams } from "../history-params";
 import { isValidISODate, longDate, monthKey, monthLongLabel, rangeLabel, todayInAccra } from "../periods";
 import { parseReportParams } from "../report-params";
 import type { DateRange, ISODate } from "../types";
@@ -9,7 +9,10 @@ export type ExportScope = "report" | "history" | "all";
 export type ExportParams = {
   scope: ExportScope;
   range: DateRange | null;
+  /** "income" only for the History income tab, whose file holds income alone. */
+  kind: "expense" | "income";
   filter: ExpenseFilter;
+  incomeFilter: IncomeFilter;
   title: string;
   filenameBase: string;
 };
@@ -28,11 +31,11 @@ function checkDates(sp: SearchParams, keys: string[]) {
 const OPEN_FROM = "0001-01-01";
 const OPEN_TO = "9999-12-31";
 
-function historyTitle(range: DateRange | null): string {
-  if (!range) return "History, all dates";
-  if (range.from === OPEN_FROM) return `History, up to ${longDate(range.to)}`;
-  if (range.to === OPEN_TO) return `History, from ${longDate(range.from)}`;
-  return `History, ${rangeLabel(range)}`;
+function historyTitle(range: DateRange | null, label = "History"): string {
+  if (!range) return `${label}, all dates`;
+  if (range.from === OPEN_FROM) return `${label}, up to ${longDate(range.to)}`;
+  if (range.to === OPEN_TO) return `${label}, from ${longDate(range.from)}`;
+  return `${label}, ${rangeLabel(range)}`;
 }
 
 /**
@@ -41,22 +44,36 @@ function historyTitle(range: DateRange | null): string {
  */
 export function exportParams(sp: SearchParams, today: ISODate = todayInAccra()): ExportParams {
   if (first(sp.scope) === "all") {
-    return { scope: "all", range: null, filter: {}, title: "Full backup", filenameBase: `backup-${today}` };
+    return { scope: "all", kind: "expense", range: null, filter: {}, incomeFilter: {}, title: "Full backup", filenameBase: `backup-${today}` };
   }
 
   if (first(sp.source) === "history") {
     checkDates(sp, ["from", "to"]);
+    if (historyType(sp) === "income") {
+      const incomeFilter = parseIncomeHistoryParams(sp);
+      delete incomeFilter.limit;
+      const range = incomeFilter.range ?? null;
+      return {
+        scope: "history",
+        kind: "income",
+        range,
+        filter: {},
+        incomeFilter,
+        title: historyTitle(range, "Income history"),
+        filenameBase: `income-history-${today}`,
+      };
+    }
     const filter = parseHistoryParams(sp);
     delete filter.limit;
     const range = filter.range ?? null;
-    return { scope: "history", range, filter, title: historyTitle(range), filenameBase: `history-${today}` };
+    return { scope: "history", kind: "expense", range, filter, incomeFilter: {}, title: historyTitle(range), filenameBase: `history-${today}` };
   }
 
   checkDates(sp, ["date", "from", "to"]);
   const { view, range } = parseReportParams(sp, today);
-  const filter: ExpenseFilter = { range };
-  if (view === "day") return { scope: "report", range, filter, title: longDate(range.from), filenameBase: `day-${range.from}` };
-  if (view === "week") return { scope: "report", range, filter, title: rangeLabel(range), filenameBase: `week-${range.from}` };
-  if (view === "month") return { scope: "report", range, filter, title: monthLongLabel(range.from), filenameBase: `month-${monthKey(range.from)}` };
-  return { scope: "report", range, filter, title: rangeLabel(range), filenameBase: `${range.from}-to-${range.to}` };
+  const base = { scope: "report" as const, kind: "expense" as const, range, filter: { range }, incomeFilter: { range } };
+  if (view === "day") return { ...base, title: longDate(range.from), filenameBase: `day-${range.from}` };
+  if (view === "week") return { ...base, title: rangeLabel(range), filenameBase: `week-${range.from}` };
+  if (view === "month") return { ...base, title: monthLongLabel(range.from), filenameBase: `month-${monthKey(range.from)}` };
+  return { ...base, title: rangeLabel(range), filenameBase: `${range.from}-to-${range.to}` };
 }

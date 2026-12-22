@@ -1,10 +1,10 @@
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
-import { buildCsv, toReportRows, type ReportRow } from "@/lib/export/rows";
+import { buildCsv, buildIncomeCsv, INCOME_HEADERS, signedInput, toIncomeRows, toReportRows, type IncomeSection, type ReportRow } from "@/lib/export/rows";
 import { exportParams, ExportParamError } from "@/lib/export/params";
-import { buildXlsx } from "@/lib/export/xlsx";
-import { buildPdf } from "@/lib/export/pdf";
-import type { Category, Expense, Member } from "@/lib/types";
+import { buildIncomeXlsx, buildXlsx } from "@/lib/export/xlsx";
+import { buildIncomePdf, buildPdf } from "@/lib/export/pdf";
+import type { Category, Expense, Income, Member } from "@/lib/types";
 
 const FOOD = "11111111-1111-4111-8111-111111111111";
 const FUEL = "22222222-2222-4222-8222-222222222222";
@@ -183,5 +183,147 @@ describe("buildPdf", () => {
     expect(text).toContain("GHS 1,013.00");
     expect(text).toContain("Mensah Family");
     expect(text).not.toContain("₵");
+  });
+});
+
+const SALARY = "55555555-5555-4555-8555-555555555555";
+const sources: Category[] = [{ id: SALARY, name: "Salary", color: "#16a34a", icon: "briefcase", sortOrder: 1, archived: false }];
+function inc(p: Partial<Income>): Income {
+  return {
+    id: crypto.randomUUID(),
+    description: "December salary",
+    amountPesewas: 450000,
+    sourceId: SALARY,
+    receivedDate: "2026-12-21",
+    recordedBy: AMA,
+    receivedBy: null,
+    notes: null,
+    createdAt: "2026-12-21T10:00:00Z",
+    updatedAt: "2026-12-21T10:00:00Z",
+    updatedBy: null,
+    deletedAt: null,
+    ...p,
+  };
+}
+const incomeSection: IncomeSection = {
+  rows: [
+    { date: "2026-12-01", description: "Salary", source: "Salary", amountPesewas: 450000, receivedBy: "Ama", recordedBy: "Ama", notes: "" },
+    { date: "2026-12-20", description: "=1+1 gift", source: "Gifts", amountPesewas: 20050, receivedBy: "", recordedBy: "Kofi", notes: "" },
+  ],
+  sourceTotals: [
+    { name: "Salary", total: 450000 },
+    { name: "Gifts", total: 20050 },
+  ],
+  total: 470050,
+};
+
+describe("signedInput", () => {
+  it("writes negative amounts with one leading minus", () => {
+    expect(signedInput(-155)).toBe("-1.55");
+    expect(signedInput(250000)).toBe("2500.00");
+    expect(signedInput(0)).toBe("0.00");
+  });
+});
+
+describe("toIncomeRows", () => {
+  it("names the source and people, blanks an empty Received by, sorts oldest first", () => {
+    const r = toIncomeRows([inc({ receivedDate: "2026-12-21", receivedBy: KOFI }), inc({ receivedDate: "2026-12-02", description: "Gift", notes: "from aunt" })], sources, members);
+    expect(r).toEqual([
+      { date: "2026-12-02", description: "Gift", source: "Salary", amountPesewas: 450000, receivedBy: "", recordedBy: "Ama", notes: "from aunt" },
+      { date: "2026-12-21", description: "December salary", source: "Salary", amountPesewas: 450000, receivedBy: "Kofi", recordedBy: "Ama", notes: "" },
+    ]);
+  });
+});
+
+describe("buildCsv with income", () => {
+  const csv = buildCsv("December 2026", rows, catTotals, total, {
+    income: incomeSection,
+    summary: [
+      { name: "Income", total: 470050 },
+      { name: "Expenses", total: 101300 },
+      { name: "Net", total: 368750 },
+    ],
+  });
+  const lines = csv.replace(/^\uFEFF/, "").trimEnd().split("\r\n");
+  it("adds an income block with its own header after the expense totals", () => {
+    const start = lines.indexOf("Income for December 2026");
+    expect(start).toBeGreaterThan(lines.indexOf("Total,,,1013.00"));
+    expect(lines[start + 1]).toBe(INCOME_HEADERS.join(","));
+    expect(lines[start + 2]).toBe("2026-12-01,Salary,Salary,4500.00,Ama,Ama,");
+  });
+  it("guards formula-looking income descriptions", () => {
+    expect(lines).toContain("2026-12-20,'=1+1 gift,Gifts,200.50,,Kofi,");
+  });
+  it("totals income by source and ends with the summary", () => {
+    expect(lines).toContain("Total income,,,4700.50");
+    expect(lines.slice(-4)).toEqual(["Summary for December 2026", "Income,,,4700.50", "Expenses,,,1013.00", "Net,,,3687.50"]);
+  });
+  it("writes a negative net with a minus sign", () => {
+    const neg = buildCsv("x", rows, catTotals, total, { summary: [{ name: "Net", total: -5000 }] });
+    expect(neg.trimEnd().endsWith("Net,,,-50.00")).toBe(true);
+  });
+});
+
+describe("buildIncomeCsv", () => {
+  it("is income rows, source totals and the total", () => {
+    const lines = buildIncomeCsv("Income history", incomeSection).replace(/^\uFEFF/, "").trimEnd().split("\r\n");
+    expect(lines[0]).toBe(INCOME_HEADERS.join(","));
+    expect(lines).toContain("Income by source for Income history");
+    expect(lines[lines.length - 1]).toBe("Total income,,,4700.50");
+  });
+});
+
+describe("exportParams for income", () => {
+  it("reads the History income tab, its source box and a filename", () => {
+    const p = exportParams({ source: "history", type: "income", category: SALARY, q: "salary" }, "2026-12-21");
+    expect(p).toMatchObject({ scope: "history", kind: "income", filenameBase: "income-history-2026-12-21" });
+    expect(p.incomeFilter).toEqual({ sourceId: SALARY, search: "salary" });
+    expect(p.title).toBe("Income history, all dates");
+  });
+  it("gives reports the same range for income as for expenses", () => {
+    const p = exportParams({ view: "month", date: "2026-12-05" }, "2026-12-21");
+    expect(p.kind).toBe("expense");
+    expect(p.incomeFilter).toEqual({ range: { from: "2026-12-01", to: "2026-12-31" } });
+  });
+});
+
+describe("xlsx and pdf with income", () => {
+  it("adds Income, By source, Deleted income and Summary sheets", async () => {
+    const buf = await buildXlsx("Full backup", rows, catTotals, total, {
+      income: incomeSection,
+      deletedIncome: [incomeSection.rows[1]],
+      summary: [
+        { name: "Opening balance", total: 10000 },
+        { name: "Available balance", total: 378750 },
+      ],
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as unknown as ArrayBuffer);
+    const income = wb.getWorksheet("Income")!;
+    expect(income.getRow(1).getCell(3).value).toBe("Source");
+    expect(income.getRow(2).getCell(4).value).toBe(4500);
+    expect(income.getRow(income.rowCount).getCell(4).value).toBe(4700.5);
+    expect(wb.getWorksheet("By source")!.getRow(2).getCell(1).value).toBe("Salary");
+    expect(wb.getWorksheet("Deleted income")!.getRow(2).getCell(2).value).toBe("=1+1 gift");
+    const summary = wb.getWorksheet("Summary")!;
+    expect(summary.getRow(3).getCell(1).value).toBe("Available balance");
+    expect(summary.getRow(3).getCell(2).value).toBe(3787.5);
+  });
+  it("makes an income-only workbook for the History income tab", async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await buildIncomeXlsx("Income history", incomeSection)) as unknown as ArrayBuffer);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(["Income", "By source"]);
+  });
+  it("puts income and the summary into the report PDF, and has an income-only PDF", () => {
+    const text = buildPdf("December 2026", rows, catTotals, total, {
+      familyName: "Mensah Family",
+      income: incomeSection,
+      summary: [{ name: "Net", total: -5000 }],
+    }).toString("latin1");
+    expect(text).toContain("GHS 4,700.50");
+    expect(text).toContain("-GHS 50.00");
+    const only = buildIncomePdf("Income history", incomeSection, { familyName: "Mensah Family" }).toString("latin1");
+    expect(only.startsWith("%PDF-")).toBe(true);
+    expect(only).toContain("Income report");
   });
 });
