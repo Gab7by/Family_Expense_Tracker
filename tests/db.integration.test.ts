@@ -23,6 +23,8 @@ describe.skipIf(!hasDb)("database (integration)", async () => {
   });
 
   afterAll(async () => {
+    await sql`delete from income where recorded_by = ${memberId}`;
+    await sql`delete from income_sources where name like ${tag + "%"}`;
     await sql`delete from expenses where recorded_by = ${memberId}`;
     await sql`delete from categories where id = ${categoryId} or name like ${tag + "%"}`;
     await sql`delete from members where id = ${memberId} or display_name like ${tag + "%"}`;
@@ -148,5 +150,90 @@ describe.skipIf(!hasDb)("database (integration)", async () => {
     const changed = await data.insertExpenseOnce({ ...input, amountPesewas: 12000 });
     expect(changed).toMatchObject({ id: same.id, outcome: "different", storedAmountPesewas: 1200 });
     expect((await data.getExpense(same.id))!.amountPesewas).toBe(1200);
+  });
+
+  describe("income", () => {
+    let sourceId = "";
+    beforeAll(async () => {
+      const [r] = await sql<{ id: string }[]>`insert into income_sources (name) values (${tag + "-src"}) returning id`;
+      sourceId = r.id;
+    });
+    const inc = (over: Partial<Parameters<typeof data.insertIncomeOnce>[0]> = {}) => ({
+      clientRequestId: randomUUID(),
+      description: `${tag} salary`,
+      amountPesewas: 450000,
+      sourceId,
+      receivedDate: "2026-12-21",
+      recordedBy: memberId,
+      receivedBy: null,
+      notes: null,
+      ...over,
+    });
+
+    it("saving the same client request twice creates one income row, and says if it changed", async () => {
+      const input = inc();
+      const a = await data.insertIncomeOnce(input);
+      expect(a.outcome).toBe("inserted");
+      const b = await data.insertIncomeOnce(input);
+      expect(b).toMatchObject({ id: a.id, outcome: "same" });
+      const c = await data.insertIncomeOnce({ ...input, amountPesewas: 1 });
+      expect(c).toMatchObject({ id: a.id, outcome: "different", storedAmountPesewas: 450000 });
+      const [{ n }] = await sql<{ n: number }[]>`select count(*)::int n from income where client_request_id = ${input.clientRequestId}`;
+      expect(n).toBe(1);
+      expect(await data.getIncome(a.id)).toMatchObject({ amountPesewas: 450000, receivedDate: "2026-12-21", sourceId, deletedAt: null });
+    });
+
+    it("rejects zero income", async () => {
+      await expect(data.insertIncomeOnce(inc({ amountPesewas: 0 }))).rejects.toThrow(/check/i);
+    });
+
+    it("leaves deleted income out of the all-time total and lists", async () => {
+      const before = await data.allTimeIncomeTotal();
+      const { id } = await data.insertIncomeOnce(inc({ amountPesewas: 12345, description: `${tag} gift` }));
+      expect(await data.allTimeIncomeTotal()).toBe(before + 12345);
+      await sql`update income set deleted_at = now() where id = ${id}`;
+      expect(await data.allTimeIncomeTotal()).toBe(before);
+      expect((await data.listIncome({ memberId })).some((i) => i.id === id)).toBe(false);
+      expect((await data.listIncome({ deleted: "only" })).some((i) => i.id === id)).toBe(true);
+    });
+
+    it("filters income by source, member, range and search", async () => {
+      const other = await data.insertIncomeOnce(inc({ description: `${tag} shop takings`, receivedBy: memberId, receivedDate: "2026-11-02" }));
+      expect((await data.listIncome({ search: "shop takings", memberId })).map((i) => i.id)).toEqual([other.id]);
+      expect((await data.listIncome({ sourceId, range: { from: "2026-11-01", to: "2026-11-30" } })).map((i) => i.id)).toEqual([other.id]);
+    });
+
+    it("removing a used source archives it and keeps its income", async () => {
+      expect(await data.removeIncomeSourceRow(sourceId)).toBe("archived");
+      expect((await data.listIncomeSources()).some((s) => s.id === sourceId)).toBe(false);
+      expect((await data.listIncomeSources({ includeArchived: true })).find((s) => s.id === sourceId)?.archived).toBe(true);
+      expect((await data.listIncome({ sourceId })).length).toBeGreaterThan(0);
+      await sql`update income_sources set archived = false where id = ${sourceId}`;
+    });
+
+    it("removing an unused source deletes it", async () => {
+      const [r] = await sql<{ id: string }[]>`insert into income_sources (name) values (${tag + "-unused"}) returning id`;
+      expect(await data.removeIncomeSourceRow(r.id)).toBe("deleted");
+    });
+
+    it("purges income deleted more than 30 days ago", async () => {
+      const { id } = await data.insertIncomeOnce(inc({ description: `${tag} old` }));
+      await sql`update income set deleted_at = now() - interval '31 days' where id = ${id}`;
+      await data.purgeDeletedOlderThan(30);
+      expect(await data.getIncome(id)).toBeNull();
+    });
+
+    it("saves and reads back the opening balance", async () => {
+      const settings = await data.getSettings();
+      if (!settings) return; // no family set up in this database
+      const original = settings.openingBalancePesewas;
+      try {
+        await data.setOpeningBalanceRow(123456);
+        expect((await data.getSettings())!.openingBalancePesewas).toBe(123456);
+      } finally {
+        await data.setOpeningBalanceRow(original);
+      }
+      expect((await data.getSettings())!.openingBalancePesewas).toBe(original);
+    });
   });
 });

@@ -54,16 +54,68 @@ export const CATEGORY_COLORS = [
   "#db2777", "#0d9488", "#ea580c", "#c026d3", "#9333ea", "#475569", "#78716c",
 ] as const;
 
-export const categoryInputSchema = z.object({
-  name: z.string().trim().min(1, "Enter a category name").max(40, "Keep category names under 40 letters"),
-  color: z.string().refine((c) => (CATEGORY_COLORS as readonly string[]).includes(c), "Pick a colour from the list"),
-});
+const namedColourSchema = (noun: string) =>
+  z.object({
+    name: z.string().trim().min(1, `Enter a ${noun} name`).max(40, `Keep ${noun} names under 40 letters`),
+    color: z.string().refine((c) => (CATEGORY_COLORS as readonly string[]).includes(c), "Pick a colour from the list"),
+  });
+
+export const categoryInputSchema = namedColourSchema("category");
 export type CategoryInput = z.infer<typeof categoryInputSchema>;
+
+/** Income sources are managed like categories, with their own wording. */
+export const incomeSourceInputSchema = namedColourSchema("source");
 
 /** Budget box: empty removes the budget, otherwise a positive amount like the expense form takes. */
 export function parseBudgetAmount(input: string): { ok: true; pesewas: number | null } | { ok: false; error: string } {
   if (input.trim() === "") return { ok: true, pesewas: null };
   const p = parseAmount(input);
   if (p === null || p <= 0) return { ok: false, error: AMOUNT_ERROR };
+  return { ok: true, pesewas: p };
+}
+
+export const incomeInputSchema = z
+  .object({
+    clientRequestId: uuid("Something went wrong with this form. Reload the page and try again."),
+    description: z
+      .string()
+      .trim()
+      .min(1, "Enter where the money came from")
+      .max(120, "Keep the description under 120 letters"),
+    amount: z.string(),
+    sourceId: uuid("Pick a source"),
+    receivedDate: z.string(),
+    receivedBy: z.union([z.literal(""), uuid("Pick someone from the list")]),
+    notes: z.string().trim().max(500, "Keep notes under 500 letters"),
+  })
+  .superRefine((v, ctx) => {
+    if (parseAmount(v.amount) === null) ctx.addIssue({ code: "custom", path: ["amount"], message: AMOUNT_ERROR });
+    if (!isValidISODate(v.receivedDate)) {
+      ctx.addIssue({ code: "custom", path: ["receivedDate"], message: "Pick a valid date" });
+    } else if (v.receivedDate > todayInAccra()) {
+      ctx.addIssue({ code: "custom", path: ["receivedDate"], message: "The date can't be in the future" });
+    }
+  })
+  .transform((v) => ({
+    clientRequestId: v.clientRequestId,
+    description: v.description,
+    amountPesewas: parseAmount(v.amount) as number,
+    sourceId: v.sourceId,
+    receivedDate: v.receivedDate as ISODate,
+    receivedBy: v.receivedBy === "" ? null : v.receivedBy,
+    notes: v.notes === "" ? null : v.notes,
+  }));
+
+export type IncomeFormValues = z.input<typeof incomeInputSchema>;
+export type IncomeInput = z.output<typeof incomeInputSchema>;
+
+const ZERO_RE = /^(gh₵|ghs|₵)?\s*0+(\.0{1,2})?$/i;
+
+/** Opening balance box: blank or zero means none; otherwise a positive amount like the other money boxes. */
+export function parseOpeningBalance(input: string): { ok: true; pesewas: number } | { ok: false; error: string } {
+  const t = input.trim();
+  if (t === "" || ZERO_RE.test(t)) return { ok: true, pesewas: 0 };
+  const p = parseAmount(t);
+  if (p === null) return { ok: false, error: AMOUNT_ERROR };
   return { ok: true, pesewas: p };
 }

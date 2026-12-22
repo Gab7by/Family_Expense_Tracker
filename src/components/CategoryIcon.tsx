@@ -1,8 +1,10 @@
 import {
+  Briefcase,
   Church,
   CircleEllipsis,
   Droplets,
   Fuel,
+  Gift,
   GraduationCap,
   HandHeart,
   HeartPulse,
@@ -11,7 +13,9 @@ import {
   Shirt,
   ShoppingBasket,
   Sofa,
+  Store,
   Tag,
+  TrendingUp,
   Wifi,
   Wrench,
   Zap,
@@ -35,6 +39,10 @@ const ICONS: Record<string, LucideIcon> = {
   wrench: Wrench,
   "circle-ellipsis": CircleEllipsis,
   tag: Tag,
+  briefcase: Briefcase,
+  store: Store,
+  gift: Gift,
+  "trending-up": TrendingUp,
 };
 
 export const CATEGORY_ICON_NAMES = Object.keys(ICONS);

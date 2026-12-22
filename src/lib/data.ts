@@ -1,6 +1,6 @@
 import "server-only";
 import { sql, withDb, type Queryable } from "./db";
-import type { Budget, Category, DateRange, Expense, FamilySettings, ISODate, Member } from "./types";
+import type { Budget, Category, DateRange, Expense, FamilySettings, Income, IncomeSource, ISODate, Member } from "./types";
 
 import { isUuid } from "./ids";
 
@@ -47,8 +47,11 @@ function toExpense(r: ExpenseRow): Expense {
 
 export async function getSettings(): Promise<FamilySettings | null> {
   return withDb(async () => {
-    const rows = await sql<{ family_name: string }[]>`select family_name from family_settings where id = 1`;
-    return rows[0] ? { familyName: rows[0].family_name, currency: "GHS", timezone: "Africa/Accra" } : null;
+    const rows = await sql<{ family_name: string; opening_balance_pesewas: number }[]>`
+      select family_name, opening_balance_pesewas from family_settings where id = 1`;
+    return rows[0]
+      ? { familyName: rows[0].family_name, openingBalancePesewas: rows[0].opening_balance_pesewas, currency: "GHS", timezone: "Africa/Accra" }
+      : null;
   });
 }
 
@@ -214,11 +217,12 @@ export async function setBudgetRow(categoryId: string, pesewas: number | null): 
   });
 }
 
-/** Permanently delete expenses that have sat in "Recently deleted" longer than `days`. Returns how many. */
+/** Permanently delete expenses and income that have sat in "Recently deleted" longer than `days`. Returns how many. */
 export async function purgeDeletedOlderThan(days: number): Promise<number> {
   return withDb(async () => {
-    const r = await sql`delete from expenses where deleted_at < now() - make_interval(days => ${days})`;
-    return r.count;
+    const e = await sql`delete from expenses where deleted_at < now() - make_interval(days => ${days})`;
+    const i = await sql`delete from income where deleted_at < now() - make_interval(days => ${days})`;
+    return e.count + i.count;
   });
 }
 
@@ -239,4 +243,152 @@ export async function setMemberActiveRow(id: string, active: boolean, q: Queryab
     return found.n === 0 ? ("missing" as const) : ("last" as const);
   };
   return q === sql ? withDb(run) : run();
+}
+
+// ---- Income ---------------------------------------------------------------------------------
+
+type IncomeDbRow = {
+  id: string;
+  description: string;
+  amount_pesewas: number;
+  source_id: string;
+  received_date: ISODate;
+  recorded_by: string;
+  received_by: string | null;
+  notes: string | null;
+  created_at: Date;
+  updated_at: Date;
+  updated_by: string | null;
+  deleted_at: Date | null;
+};
+
+function toIncome(r: IncomeDbRow): Income {
+  return {
+    id: r.id,
+    description: r.description,
+    amountPesewas: r.amount_pesewas,
+    sourceId: r.source_id,
+    receivedDate: r.received_date,
+    recordedBy: r.recorded_by,
+    receivedBy: r.received_by,
+    notes: r.notes,
+    createdAt: iso(r.created_at)!,
+    updatedAt: iso(r.updated_at)!,
+    updatedBy: r.updated_by,
+    deletedAt: iso(r.deleted_at),
+  };
+}
+
+export async function listIncomeSources(opts?: { includeArchived?: boolean }): Promise<IncomeSource[]> {
+  return withDb(async () => {
+    const rows = await sql<{ id: string; name: string; color: string; icon: string; sort_order: number; archived: boolean }[]>`
+      select id, name, color, icon, sort_order, archived from income_sources
+      ${opts?.includeArchived ? sql`` : sql`where not archived`}
+      order by sort_order, lower(name)`;
+    return rows.map((r) => ({ id: r.id, name: r.name, color: r.color, icon: r.icon, sortOrder: r.sort_order, archived: r.archived }));
+  });
+}
+
+export async function getIncome(id: string): Promise<Income | null> {
+  return withDb(async () => {
+    if (!isUuid(id)) return null;
+    const rows = await sql<IncomeDbRow[]>`select * from income where id = ${id}`;
+    return rows[0] ? toIncome(rows[0]) : null;
+  });
+}
+
+export type IncomeFilter = {
+  range?: DateRange;
+  sourceId?: string;
+  /** Matches who recorded it or who received it. */
+  memberId?: string;
+  search?: string;
+  deleted?: "exclude" | "only" | "include";
+  limit?: number;
+};
+
+export async function listIncome(f: IncomeFilter = {}): Promise<Income[]> {
+  return withDb(async () => {
+    const deleted = f.deleted ?? "exclude";
+    const search = f.search?.trim();
+    const rows = await sql<IncomeDbRow[]>`
+      select * from income
+      where true
+      ${deleted === "exclude" ? sql`and deleted_at is null` : deleted === "only" ? sql`and deleted_at is not null` : sql``}
+      ${f.range ? sql`and received_date between ${f.range.from} and ${f.range.to}` : sql``}
+      ${isUuid(f.sourceId) ? sql`and source_id = ${f.sourceId}` : sql``}
+      ${isUuid(f.memberId) ? sql`and (recorded_by = ${f.memberId} or received_by = ${f.memberId})` : sql``}
+      ${search ? sql`and description ilike ${"%" + escapeLike(search) + "%"} escape '\\'` : sql``}
+      order by ${deleted === "only" ? sql`deleted_at desc` : sql`received_date desc, created_at desc`}
+      ${f.limit ? sql`limit ${f.limit}` : sql``}`;
+    return rows.map(toIncome);
+  });
+}
+
+export async function allTimeIncomeTotal(): Promise<number> {
+  return withDb(async () => {
+    const [r] = await sql<{ total: number }[]>`
+      select coalesce(sum(amount_pesewas), 0)::bigint as total from income where deleted_at is null`;
+    return r.total;
+  });
+}
+
+export type NewIncome = {
+  clientRequestId: string;
+  description: string;
+  amountPesewas: number;
+  sourceId: string;
+  receivedDate: ISODate;
+  recordedBy: string;
+  receivedBy: string | null;
+  notes: string | null;
+};
+
+/** Insert once per clientRequestId, like insertExpenseOnce: a retry never adds a second row. */
+export async function insertIncomeOnce(e: NewIncome): Promise<InsertOutcome> {
+  return withDb(async () => {
+    const inserted = await sql<{ id: string }[]>`
+      insert into income (client_request_id, description, amount_pesewas, source_id, received_date,
+                          recorded_by, received_by, notes, updated_by)
+      values (${e.clientRequestId}, ${e.description}, ${e.amountPesewas}, ${e.sourceId}, ${e.receivedDate},
+              ${e.recordedBy}, ${e.receivedBy}, ${e.notes}, ${e.recordedBy})
+      on conflict (client_request_id) do nothing
+      returning id`;
+    if (inserted.length === 1) return { id: inserted[0].id, outcome: "inserted", storedAmountPesewas: e.amountPesewas };
+    const [r] = await sql<IncomeDbRow[]>`select * from income where client_request_id = ${e.clientRequestId}`;
+    const stored = toIncome(r);
+    const same =
+      stored.description === e.description &&
+      stored.amountPesewas === e.amountPesewas &&
+      stored.sourceId === e.sourceId &&
+      stored.receivedDate === e.receivedDate &&
+      stored.recordedBy === e.recordedBy &&
+      stored.receivedBy === e.receivedBy &&
+      stored.notes === e.notes;
+    return { id: stored.id, outcome: same ? "same" : "different", storedAmountPesewas: stored.amountPesewas };
+  });
+}
+
+/** Remove an income source: deleted when no income (live or deleted) uses it, otherwise archived. */
+export async function removeIncomeSourceRow(id: string): Promise<"deleted" | "archived" | "missing"> {
+  if (!isUuid(id)) return "missing";
+  return withDb(async () => {
+    try {
+      const del = await sql`
+        delete from income_sources
+        where id = ${id} and not exists (select 1 from income where source_id = ${id})`;
+      if (del.count === 1) return "deleted";
+    } catch (e) {
+      if ((e as { code?: string }).code !== "23503") throw e;
+    }
+    const r = await sql`update income_sources set archived = true where id = ${id}`;
+    return r.count === 1 ? "archived" : "missing";
+  });
+}
+
+export async function setOpeningBalanceRow(pesewas: number): Promise<boolean> {
+  return withDb(async () => {
+    const r = await sql`update family_settings set opening_balance_pesewas = ${pesewas} where id = 1`;
+    return r.count === 1;
+  });
 }

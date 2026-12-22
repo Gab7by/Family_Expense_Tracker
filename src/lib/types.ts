@@ -36,8 +36,27 @@ export type Expense = {
   deletedAt: string | null;
 };
 
+export type IncomeSource = Category;
+
+export type Income = {
+  id: string;
+  description: string;
+  amountPesewas: number;
+  sourceId: string;
+  receivedDate: ISODate;
+  recordedBy: string;
+  receivedBy: string | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+  updatedBy: string | null;
+  deletedAt: string | null;
+};
+
 export type FamilySettings = {
   familyName: string;
+  /** Money the family already had before recording income. */
+  openingBalancePesewas: number;
   currency: "GHS";
   timezone: "Africa/Accra";
 };

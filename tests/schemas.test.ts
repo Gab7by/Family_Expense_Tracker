@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { addDays, todayInAccra } from "@/lib/periods";
-import { AMOUNT_ERROR, CATEGORY_COLORS, categoriesForForm, categoryInputSchema, expenseInputSchema, parseBudgetAmount } from "@/lib/schemas";
+import {
+  AMOUNT_ERROR,
+  CATEGORY_COLORS,
+  categoriesForForm,
+  categoryInputSchema,
+  expenseInputSchema,
+  incomeInputSchema,
+  incomeSourceInputSchema,
+  parseBudgetAmount,
+  parseOpeningBalance,
+} from "@/lib/schemas";
 import type { Category } from "@/lib/types";
 
 const CAT = "11111111-1111-4111-8111-111111111111";
@@ -96,5 +106,78 @@ describe("parseBudgetAmount", () => {
   it("rejects words and zero", () => {
     expect(parseBudgetAmount("abc")).toEqual({ ok: false, error: AMOUNT_ERROR });
     expect(parseBudgetAmount("0")).toEqual({ ok: false, error: AMOUNT_ERROR });
+  });
+});
+
+const SOURCE = "44444444-4444-4444-8444-444444444444";
+const validIncome = {
+  clientRequestId: "55555555-5555-4555-8555-555555555555",
+  description: "  December salary  ",
+  amount: "4,500.00",
+  sourceId: SOURCE,
+  receivedDate: todayInAccra(),
+  receivedBy: MEMBER,
+  notes: "  paid early ",
+};
+const incomeErrorFor = (over: Partial<typeof validIncome>) => {
+  const r = incomeInputSchema.safeParse({ ...validIncome, ...over });
+  return r.success ? null : r.error.issues[0].message;
+};
+
+describe("incomeInputSchema", () => {
+  it("transforms a valid form into clean income", () => {
+    expect(incomeInputSchema.parse(validIncome)).toEqual({
+      clientRequestId: validIncome.clientRequestId,
+      description: "December salary",
+      amountPesewas: 450000,
+      sourceId: SOURCE,
+      receivedDate: validIncome.receivedDate,
+      receivedBy: MEMBER,
+      notes: "paid early",
+    });
+  });
+  it("turns an empty Received by and notes into null", () => {
+    const r = incomeInputSchema.parse({ ...validIncome, receivedBy: "", notes: "  " });
+    expect(r.receivedBy).toBeNull();
+    expect(r.notes).toBeNull();
+  });
+  it("asks where the money came from", () => {
+    expect(incomeErrorFor({ description: "   " })).toBe("Enter where the money came from");
+  });
+  it("asks for a source", () => {
+    expect(incomeErrorFor({ sourceId: "" })).toBe("Pick a source");
+  });
+  it("rejects zero, words and a comma used as a decimal mark", () => {
+    expect(incomeErrorFor({ amount: "0" })).toBe(AMOUNT_ERROR);
+    expect(incomeErrorFor({ amount: "lots" })).toBe(AMOUNT_ERROR);
+    expect(incomeErrorFor({ amount: "12,50" })).toBe(AMOUNT_ERROR);
+  });
+  it("rejects a future date and a bad date", () => {
+    expect(incomeErrorFor({ receivedDate: addDays(todayInAccra(), 1) })).toBe("The date can't be in the future");
+    expect(incomeErrorFor({ receivedDate: "2026-02-30" })).toBe("Pick a valid date");
+  });
+});
+
+describe("incomeSourceInputSchema", () => {
+  it("names sources in its messages", () => {
+    const r = incomeSourceInputSchema.safeParse({ name: " ", color: CATEGORY_COLORS[0] });
+    expect(r.success ? null : r.error.issues[0].message).toBe("Enter a source name");
+    expect(incomeSourceInputSchema.parse({ name: " Rent from shop ", color: CATEGORY_COLORS[1] })).toEqual({ name: "Rent from shop", color: CATEGORY_COLORS[1] });
+  });
+});
+
+describe("parseOpeningBalance", () => {
+  it("treats blank and zero as no opening balance", () => {
+    expect(parseOpeningBalance("  ")).toEqual({ ok: true, pesewas: 0 });
+    expect(parseOpeningBalance("0")).toEqual({ ok: true, pesewas: 0 });
+    expect(parseOpeningBalance("0.00")).toEqual({ ok: true, pesewas: 0 });
+  });
+  it("reads amounts like the other money boxes", () => {
+    expect(parseOpeningBalance("GH₵ 2,000.50")).toEqual({ ok: true, pesewas: 200050 });
+  });
+  it("rejects words, negatives and comma decimals", () => {
+    expect(parseOpeningBalance("abc")).toEqual({ ok: false, error: AMOUNT_ERROR });
+    expect(parseOpeningBalance("-50")).toEqual({ ok: false, error: AMOUNT_ERROR });
+    expect(parseOpeningBalance("12,50")).toEqual({ ok: false, error: AMOUNT_ERROR });
   });
 });

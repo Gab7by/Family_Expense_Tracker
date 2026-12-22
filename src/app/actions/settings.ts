@@ -5,7 +5,9 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { fail, firstIssue, isUniqueViolation, MEMBER_COLORS, ok, unexpected } from "@/lib/action-utils";
 import { MEMBER_COOKIE, MEMBER_COOKIE_MAX_AGE } from "@/lib/current-member";
-import { getSettings, isUuid, listMembers } from "@/lib/data";
+import { getCurrentMember } from "@/lib/current-member.server";
+import { getSettings, isUuid, listMembers, setOpeningBalanceRow } from "@/lib/data";
+import { parseOpeningBalance } from "@/lib/schemas";
 import { sql } from "@/lib/db";
 import type { ActionResult } from "@/lib/types";
 
@@ -56,6 +58,21 @@ export async function saveFamilyName(name: string): Promise<ActionResult> {
     await sql`update family_settings set family_name = ${parsed.data} where id = 1`;
     revalidatePath("/", "layout");
     return ok(undefined);
+  } catch (e) {
+    return unexpected(e);
+  }
+}
+
+/** Money the family already had when it started recording income. Blank or 0 clears it. */
+export async function setOpeningBalance(amount: string): Promise<ActionResult<number>> {
+  try {
+    const member = await getCurrentMember();
+    if (!member) return fail("Pick your name first");
+    const parsed = parseOpeningBalance(amount);
+    if (!parsed.ok) return fail(parsed.error);
+    if (!(await setOpeningBalanceRow(parsed.pesewas))) return fail("This family hasn't been set up yet.");
+    revalidatePath("/", "layout");
+    return ok(parsed.pesewas);
   } catch (e) {
     return unexpected(e);
   }
