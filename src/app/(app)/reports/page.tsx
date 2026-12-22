@@ -4,6 +4,7 @@ import { DailyBars } from "@/components/charts/DailyBars";
 import { BudgetBars } from "@/components/BudgetBars";
 import { ExpenseList } from "@/components/ExpenseList";
 import { ExportButtons } from "@/components/ExportButtons";
+import { IncomeReport } from "@/components/IncomeReport";
 import { MemberTable } from "@/components/MemberTable";
 import { Panel } from "@/components/Panel";
 import { PeriodNav } from "@/components/PeriodNav";
@@ -18,7 +19,8 @@ import {
   sumPesewas,
   topDay,
 } from "@/lib/aggregate";
-import { listBudgets, listCategories, listExpenses, listMembers } from "@/lib/data";
+import { incomeByMember, incomeBySource, monthlyFlow, periodFlow } from "@/lib/balance";
+import { listBudgets, listCategories, listExpenses, listIncome, listIncomeSources, listMembers } from "@/lib/data";
 import { formatGHS } from "@/lib/money";
 import { addMonths, daysInRange, longDate, monthLongLabel, periodLabel, rangeLabel, todayInAccra, WEEKDAYS_LONG, weekday, weekdayShort, shortDate } from "@/lib/periods";
 import { parseReportParams } from "@/lib/report-params";
@@ -30,12 +32,15 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
   const { view, date, range } = parseReportParams(await searchParams, today);
   const trendFrom = view === "month" ? addMonths(range.from, -5) : range.from;
 
-  const [fetched, categories, members, budgets] = await Promise.all([
+  const [fetched, categories, members, budgets, fetchedIncome, sources] = await Promise.all([
     listExpenses({ range: { from: trendFrom, to: range.to } }),
     listCategories({ includeArchived: true }),
     listMembers({ includeHidden: true }),
     view === "month" ? listBudgets() : Promise.resolve([]),
+    listIncome({ range: { from: trendFrom, to: range.to } }),
+    listIncomeSources({ includeArchived: true }),
   ]);
+  const incomeRows = fetchedIncome.filter((i) => i.receivedDate >= range.from && i.receivedDate <= range.to);
   const rows = fetched.filter((e) => e.expenseDate >= range.from && e.expenseDate <= range.to);
   const total = sumPesewas(rows);
   const cats = byCategory(rows, categories);
@@ -203,6 +208,13 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
           {rows.length} {rows.length === 1 ? "expense" : "expenses"}
         </p>
       </section>
+      <IncomeReport
+        title={title}
+        flow={periodFlow(incomeRows, rows)}
+        sources={incomeBySource(incomeRows, sources)}
+        receivers={incomeByMember(incomeRows, members)}
+        months={view === "month" ? monthlyFlow(fetchedIncome, fetched, range.from, 6) : undefined}
+      />
       {body}
     </div>
   );

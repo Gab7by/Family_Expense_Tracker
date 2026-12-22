@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { callAction } from "@/lib/call-action";
 import { addCategory, removeCategory, unarchiveCategory, updateCategory } from "@/app/actions/categories";
+import { addIncomeSource, removeIncomeSource, unarchiveIncomeSource, updateIncomeSource } from "@/app/actions/income-sources";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import {
   AlertDialog,
@@ -21,6 +22,33 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CATEGORY_COLORS } from "@/lib/schemas";
 import type { Category } from "@/lib/types";
+
+/** The same manager runs expense categories and income sources; this holds what differs. */
+const KINDS = {
+  category: {
+    add: addCategory,
+    update: updateCategory,
+    remove: removeCategory,
+    unarchive: unarchiveCategory,
+    noun: "category",
+    Noun: "Category",
+    plural: "categories",
+    entry: "expense",
+    entries: "expenses",
+  },
+  source: {
+    add: addIncomeSource,
+    update: updateIncomeSource,
+    remove: removeIncomeSource,
+    unarchive: unarchiveIncomeSource,
+    noun: "source",
+    Noun: "Source",
+    plural: "sources",
+    entry: "income entry",
+    entries: "income entries",
+  },
+};
+type Kind = keyof typeof KINDS;
 
 function ColorPicker({ value, onChange, label }: { value: string; onChange: (c: string) => void; label: string }) {
   return (
@@ -42,11 +70,13 @@ function ColorPicker({ value, onChange, label }: { value: string; onChange: (c: 
 }
 
 function CategoryEditor({
+  kind,
   initial,
   submitLabel,
   onSubmit,
   onCancel,
 }: {
+  kind: Kind;
   initial: { name: string; color: string };
   submitLabel: string;
   onSubmit: (v: { name: string; color: string }) => Promise<boolean>;
@@ -68,8 +98,8 @@ function CategoryEditor({
         });
       }}
     >
-      <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Category name" aria-label="Category name" className="h-11" />
-      <ColorPicker value={color} onChange={setColor} label="Category colour" />
+      <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder={`${KINDS[kind].Noun} name`} aria-label={`${KINDS[kind].Noun} name`} className="h-11" />
+      <ColorPicker value={color} onChange={setColor} label={`${KINDS[kind].Noun} colour`} />
       <div className="flex gap-2">
         <Button type="submit" disabled={pending || !name.trim()} className="h-10">
           {submitLabel}
@@ -84,7 +114,8 @@ function CategoryEditor({
   );
 }
 
-function CategoryRow({ category }: { category: Category }) {
+function CategoryRow({ category, kind }: { category: Category; kind: Kind }) {
+  const k = KINDS[kind];
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -92,13 +123,13 @@ function CategoryRow({ category }: { category: Category }) {
 
   const remove = () =>
     start(async () => {
-      const res = await callAction(() => removeCategory(category.id));
+      const res = await callAction(() => k.remove(category.id));
       setConfirming(false);
       if (!res.ok) return void toast.error(res.error);
       toast.success(
         res.data === "deleted"
           ? `Deleted "${category.name}"`
-          : `Archived "${category.name}". Past expenses keep it; it's gone from the Add form.`,
+          : `Archived "${category.name}". Past ${k.entries} keep it; it's gone from the Add form.`,
       );
       router.refresh();
     });
@@ -107,11 +138,12 @@ function CategoryRow({ category }: { category: Category }) {
     return (
       <li className="py-3">
         <CategoryEditor
+          kind={kind}
           initial={{ name: category.name, color: category.color }}
           submitLabel="Save"
           onCancel={() => setEditing(false)}
           onSubmit={async (v) => {
-            const res = await callAction(() => updateCategory(category.id, v));
+            const res = await callAction(() => k.update(category.id, v));
             if (!res.ok) {
               toast.error(res.error);
               return false;
@@ -143,8 +175,8 @@ function CategoryRow({ category }: { category: Category }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Remove &ldquo;{category.name}&rdquo;?</AlertDialogTitle>
             <AlertDialogDescription>
-              If no expense uses it, it is deleted. If some do, it is archived instead: those expenses keep it, and it leaves the Add form. You can bring
-              archived categories back below.
+              If no {k.entry} uses it, it is deleted. If some do, it is archived instead: those {k.entries} keep it, and it leaves the Add form. You can
+              bring archived {k.plural} back below.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -166,7 +198,7 @@ function CategoryRow({ category }: { category: Category }) {
   );
 }
 
-function ArchivedRow({ category }: { category: Category }) {
+function ArchivedRow({ category, kind }: { category: Category; kind: Kind }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   return (
@@ -179,7 +211,7 @@ function ArchivedRow({ category }: { category: Category }) {
         disabled={pending}
         onClick={() =>
           start(async () => {
-            const res = await callAction(() => unarchiveCategory(category.id));
+            const res = await callAction(() => KINDS[kind].unarchive(category.id));
             if (!res.ok) return void toast.error(res.error);
             toast.success(`"${category.name}" is back on the Add form`);
             router.refresh();
@@ -192,7 +224,8 @@ function ArchivedRow({ category }: { category: Category }) {
   );
 }
 
-export function CategoryManager({ categories }: { categories: Category[] }) {
+export function CategoryManager({ categories, kind = "category" }: { categories: Category[]; kind?: Kind }) {
+  const k = KINDS[kind];
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const active = categories.filter((c) => !c.archived);
@@ -204,17 +237,18 @@ export function CategoryManager({ categories }: { categories: Category[] }) {
     <div className="space-y-4">
       <ul className="divide-y">
         {active.map((c) => (
-          <CategoryRow key={c.id} category={c} />
+          <CategoryRow key={c.id} category={c} kind={kind} />
         ))}
       </ul>
       {adding ? (
         <div className="rounded-xl border p-3">
           <CategoryEditor
+            kind={kind}
             initial={{ name: "", color: freshColor }}
-            submitLabel="Add category"
+            submitLabel={`Add ${k.noun}`}
             onCancel={() => setAdding(false)}
             onSubmit={async (v) => {
-              const res = await callAction(() => addCategory(v));
+              const res = await callAction(() => k.add(v));
               if (!res.ok) {
                 toast.error(res.error);
                 return false;
@@ -228,7 +262,7 @@ export function CategoryManager({ categories }: { categories: Category[] }) {
         </div>
       ) : (
         <Button variant="outline" onClick={() => setAdding(true)} className="h-11">
-          <Plus className="size-4" /> Add a category
+          <Plus className="size-4" /> Add a {k.noun}
         </Button>
       )}
       {archived.length > 0 && (
@@ -236,7 +270,7 @@ export function CategoryManager({ categories }: { categories: Category[] }) {
           <h3 className="mb-1 text-sm font-medium text-muted-foreground">Archived</h3>
           <ul className="divide-y">
             {archived.map((c) => (
-              <ArchivedRow key={c.id} category={c} />
+              <ArchivedRow key={c.id} category={c} kind={kind} />
             ))}
           </ul>
         </div>

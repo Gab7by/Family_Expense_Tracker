@@ -1,13 +1,23 @@
 import type { CategoryTotal } from "@/lib/aggregate";
 import { formatGHS } from "@/lib/money";
 
-export function CategoryTable({ rows, total }: { rows: CategoryTotal[]; total: number }) {
-  if (rows.length === 0) return <p className="text-sm text-muted-foreground">Nothing spent in this period.</p>;
+export function CategoryTable({
+  rows,
+  total,
+  heading = "Category",
+  emptyText = "Nothing spent in this period.",
+}: {
+  rows: CategoryTotal[];
+  total: number;
+  heading?: string;
+  emptyText?: string;
+}) {
+  if (rows.length === 0) return <p className="text-sm text-muted-foreground">{emptyText}</p>;
   return (
     <table className="w-full text-sm">
       <thead className="text-left text-muted-foreground">
         <tr>
-          <th className="pb-2 font-medium">Category</th>
+          <th className="pb-2 font-medium">{heading}</th>
           <th className="pb-2 text-right font-medium">Amount</th>
           <th className="w-14 pb-2 text-right font-medium">Share</th>
         </tr>
